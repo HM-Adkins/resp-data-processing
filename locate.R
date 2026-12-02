@@ -1,48 +1,12 @@
-#' Validate required columns are present
-#'
-#' Checks for required fields. Concentration input requires `chamber`,
-#' `chamber_notes`, `www_g`, `tww_g`, `resp_vol_ml`, `ch_vol_ml`, `datetime`,
-#' `phase`, and `o2`. Rate input requires `chamber`, `chamber_notes`, `www_g`,
-#' `tww_g`, `resp_vol_ml`, `ch_vol_ml`, `datetime`, `time_sec`, `mo2`,
-#' `slope`, and `r2`.
-#'
-#' @param col_info A list returned by [locate_columns()].
-#' @param data_type Input type: `"concentration"` for oxygen-concentration
-#'   observations or `"rate"` for respiration-rate data.
-#' @returns Invisibly returns `NULL` when validation succeeds. Otherwise,
-#'   gives an error.
-validate_columns <- function(col_info, data_type) {
-  common <- c(
-    "chamber", "chamber_notes", "www_g", "tww_g",
-    "resp_vol_ml", "ch_vol_ml", "datetime"
-  )
-
-  required <- c(
-    common,
-    switch(
-      data_type,
-      concentration = c("phase", "o2"),
-      rate = c("time_sec", "mo2", "slope", "r2")
-    )
-  )
-
-  missing <- setdiff(required, names(col_info$idx))
-  if (length(missing) > 0) {
-    stop("Missing required columns: ", paste(missing, collapse = ", "),
-         call. = FALSE)
-  }
-
-  invisible(NULL)
-}
-
 #' Locate data columns
 #'
 #' Identifies input columns for the metadata, timing, phase, temperature, and
 #' chamber-specific measurement fields recognized by the pipeline.
 #'
 #' @param data A data frame whose column names will be searched.
-#' @param data_type Either `"concentration"` or `"rate"`. Determines which
-#'   columns are required.
+#' @param data_type Either `"concentration"` or `"rate"`. `"concentration"`
+#'   for oxygen concentration observations or `"rate"` for respiration rate
+#'   data. Determines which columns are required.
 #' @returns A list with two named components. `idx` maps each located field to
 #'   its column position or positions in `data`; `names` maps each field to
 #'   the corresponding column name or names.
@@ -93,15 +57,16 @@ locate_columns <- function(data, data_type = c("concentration", "rate")) {
 
 #' Validate required columns are present
 #'
-#' Checks for required fields. Concentration input requires `chamber`,
+#' Checks for required fields. Oxygen concentration input requires `chamber`,
 #' `chamber_notes`, `www_g`, `tww_g`, `resp_vol_ml`, `ch_vol_ml`, `datetime`,
 #' `phase`, and `o2`. Rate input requires `chamber`, `chamber_notes`, `www_g`,
 #' `tww_g`, `resp_vol_ml`, `ch_vol_ml`, `datetime`, `time_sec`, `mo2`,
 #' `slope`, and `r2`.
 #'
 #' @param col_info A list returned by [locate_columns()].
-#' @param data_type Input type: `"concentration"` for oxygen-concentration
-#'   observations or `"rate"` for respiration-rate data.
+#' @param data_type Either `"concentration"` or `"rate"`. `"concentration"`
+#'   for oxygen concentration observations or `"rate"` for respiration rate
+#'   data. Determines which columns are required.
 #' @returns Invisibly returns `NULL` when validation succeeds. Otherwise,
 #'   gives an error.
 validate_columns <- function(col_info, data_type) {
@@ -133,8 +98,10 @@ validate_columns <- function(col_info, data_type) {
 #' Use only when analyzing fewer than all available chambers. Selected
 #' measurement columns retain their original order.
 #'
-#' @param col_info Result of [locate_columns()].
-#' @param data_type Either `"concentration"` or `"rate"`.
+#' @param col_info A list returned by [locate_columns()].
+#' @param data_type Either `"concentration"` or `"rate"`. `"concentration"`
+#'   for oxygen concentration observations or `"rate"` for respiration rate
+#'   data. Determines which columns are required.
 #' @param chamber_numbers Chamber numbers to include.
 #' @returns A list containing `col_info`, selected `chamber_numbers`, and
 #'   selected measurement `columns`.
