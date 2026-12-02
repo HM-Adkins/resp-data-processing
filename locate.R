@@ -1,7 +1,11 @@
 #' Locate data columns
 #'
 #' Identifies input columns for the metadata, timing, phase, temperature, and
-#' chamber-specific measurement fields recognized by the pipeline.
+#' chamber-specific measurement fields recognized by the pipeline. Oxygen
+#' concentration input requires `chamber`, `chamber_notes`, `www_g`, `tww_g`,
+#' `resp_vol_ml`, `ch_vol_ml`, `datetime`, `phase`, and `o2`. Rate input
+#' requires `chamber`, `chamber_notes`, `www_g`, `tww_g`, `resp_vol_ml`,
+#' `ch_vol_ml`, `datetime`, `time_sec`, `mo2`, `slope`, and `r2`.
 #'
 #' @param data A data frame whose column names will be searched.
 #' @param data_type Either `"concentration"` or `"rate"`. `"concentration"`
@@ -9,7 +13,9 @@
 #'   data. Determines which columns are required.
 #' @returns A list with two named components. `idx` maps each located field to
 #'   its column position or positions in `data`; `names` maps each field to
-#'   the corresponding column name or names.
+#'   the corresponding column name or names. Returns an error if duplicate
+#'   metadata columns are located. Also returns an error if required columns
+#'   are missing.
 #' @export
 locate_columns <- function(data, data_type = c("concentration", "rate")) {
   data_type <- match.arg(data_type)
@@ -68,7 +74,7 @@ locate_columns <- function(data, data_type = c("concentration", "rate")) {
 #'   for oxygen concentration observations or `"rate"` for respiration rate
 #'   data. Determines which columns are required.
 #' @returns Invisibly returns `NULL` when validation succeeds. Otherwise,
-#'   gives an error.
+#'   returns an error.
 validate_columns <- function(col_info, data_type) {
   common <- c(
     "chamber", "chamber_notes", "www_g", "tww_g",
@@ -104,7 +110,8 @@ validate_columns <- function(col_info, data_type) {
 #'   data. Determines which columns are required.
 #' @param chamber_numbers Chamber numbers to include.
 #' @returns A list containing `col_info`, selected `chamber_numbers`, and
-#'   selected measurement `columns`.
+#'   selected measurement `columns`. Returns an error if required columns are
+#'   missing.
 #' @export
 select_chamber_subset <- function(col_info, data_type, chamber_numbers) {
   data_type <- match.arg(data_type, c("concentration", "rate"))
