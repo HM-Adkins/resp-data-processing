@@ -20,6 +20,7 @@ extract_data <- function(data, located) {
   )
 }
 
+#' Keep rows with chamber notes
 filter_descriptive_rows <- function(data) {
   notes <- as.character(data$chamber_notes)
   data <- data[!is.na(notes) & nzchar(trimws(notes)), , drop = FALSE]
@@ -29,6 +30,7 @@ filter_descriptive_rows <- function(data) {
   data
 }
 
+#' Parse chamber numbers from labels
 parse_chamber_numbers <- function(chamber_text) {
   chamber <- suppressWarnings(as.integer(
     regmatches(chamber_text, regexpr("[0-9]+", chamber_text))
@@ -39,6 +41,7 @@ parse_chamber_numbers <- function(chamber_text) {
   chamber
 }
 
+#' Parse species and IDs from chamber notes
 parse_chamber_notes <- function(notes, id_delimiter) {
   parsed <- strsplit(as.character(notes), id_delimiter, fixed = TRUE)
   valid <- vapply(parsed, function(x) {
@@ -58,6 +61,7 @@ parse_chamber_notes <- function(notes, id_delimiter) {
   )
 }
 
+#' Convert descriptive measurement fields to numeric
 convert_descriptive_numeric_fields <- function(data) {
   fields <- c("www_g", "tww_g", "resp_vol_ml", "ch_vol_ml")
   for (field in fields) {
@@ -152,6 +156,7 @@ format_time_series <- function(data, located, tz, date_format) {
   data
 }
 
+#' Keep observations within the requested time window
 filter_time_window <- function(data, datetime_column, start_time, end_time,
                                tz) {
   start <- as.POSIXct(start_time, format = "%Y-%m-%d %H:%M:%S", tz = tz)
@@ -168,6 +173,7 @@ filter_time_window <- function(data, datetime_column, start_time, end_time,
   experimental
 }
 
+#' Keep complete concentration phase loops
 filter_complete_concentration_phases <- function(data, phase_column,
                                                  datetime_column) {
   phases <- toupper(trimws(as.character(data[[phase_column]])))
@@ -208,11 +214,13 @@ filter_complete_concentration_phases <- function(data, phase_column,
   list(data = data[keep, , drop = FALSE], origin = origin)
 }
 
+#' Calculate elapsed seconds from date-times
 concentration_elapsed_seconds <- function(data, datetime_column, origin) {
   dates <- data[[datetime_column]]
   as.numeric(difftime(dates, origin, units = "secs"))
 }
 
+#' Calculate elapsed seconds from rate input
 rate_elapsed_seconds <- function(data, time_column) {
   seconds <- suppressWarnings(as.numeric(as.character(data[[time_column]])))
   if (any(!is.finite(seconds))) {
@@ -264,6 +272,7 @@ extract_experimental_data <- function(data, located, data_type, start_time,
   experimental
 }
 
+#' Validate chamber inputs and match metadata rows
 validate_chamber_build_inputs <- function(descriptive_data, located,
                                           data_type) {
   fields <- if (data_type == "concentration") {
@@ -285,6 +294,7 @@ validate_chamber_build_inputs <- function(descriptive_data, located,
   list(positions = positions)
 }
 
+#' Calculate mean ambient temperature for each row
 average_ambient_temperature <- function(data, temperature_columns) {
   if (is.null(temperature_columns) || length(temperature_columns) == 0L) {
     return(rep(NA_real_, nrow(data)))
@@ -300,6 +310,7 @@ average_ambient_temperature <- function(data, temperature_columns) {
   avg_temp
 }
 
+#' Add measurement columns to one chamber data frame
 add_chamber_measurements <- function(result, data, located, index,
                                      descriptive_row, data_type) {
   if (data_type == "concentration") {
@@ -325,6 +336,7 @@ add_chamber_measurements <- function(result, data, located, index,
   result
 }
 
+#' Build one chamber data frame
 build_one_chamber <- function(data, descriptive_row, located, index,
                               avg_temp, data_type) {
   result <- data.frame(
