@@ -1,7 +1,8 @@
 #' Locate data columns
 #'
 #' Identifies input columns for the metadata, timing, phase, temperature, and
-#' chamber-specific measurement fields recognized by the pipeline.
+#' chamber-specific measurement fields recognized by the pipeline. Rate
+#' measurement columns must identify the same chambers in the same order.
 #'
 #' @param data A data frame whose column names will be searched.
 #' @param data_type Either `"concentration"` or `"rate"`. `"concentration"`
@@ -52,7 +53,30 @@ locate_columns <- function(data, data_type = c("concentration", "rate")) {
   }
 
   validate_columns(result, data_type)
+  if (data_type == "rate") {
+    chamber_orders <- lapply(c("mo2", "slope", "r2"), function(field) {
+      numbers <- chamber_numbers_from_columns(result$names[[field]])
+      if (anyNA(numbers) || anyDuplicated(numbers)) {
+        stop("Invalid or duplicate chamber numbers in ", field, " columns.",
+             call. = FALSE)
+      }
+      numbers
+    })
+    if (any(!vapply(chamber_orders, function(numbers) {
+      identical(numbers, chamber_orders[[1]])
+    }, logical(1)))) {
+      stop("Measurement columns have inconsistent chamber order.", call. = FALSE)
+    }
+  }
   result
+}
+
+#' Extract chamber numbers from measurement column names
+chamber_numbers_from_columns <- function(column_names) {
+  suppressWarnings(as.integer(stringr::str_match(
+    column_names,
+    stringr::regex("ch[.\\s]*(\\d+)", ignore_case = TRUE)
+  )[, 2]))
 }
 
 #' Validate required columns are present
@@ -116,10 +140,7 @@ select_chamber_subset <- function(col_info, data_type, chamber_numbers) {
 
   selected <- lapply(fields, function(field) {
     column_names <- col_info$names[[field]]
-    numbers <- as.integer(stringr::str_match(
-      column_names,
-      stringr::regex("ch[.\\s]*(\\d+)", ignore_case = TRUE)
-    )[, 2])
+    numbers <- chamber_numbers_from_columns(column_names)
 
     missing <- setdiff(chamber_numbers, numbers)
     if (length(missing) > 0) {
@@ -134,17 +155,9 @@ select_chamber_subset <- function(col_info, data_type, chamber_numbers) {
     list(numbers = numbers[keep], columns = column_names[keep])
   })
 
-  selected_numbers <- selected[[1]]$numbers
-  if (any(!vapply(selected, function(x) {
-    identical(x$numbers, selected_numbers)
-  }, logical(1)))) {
-    stop("Selected measurement columns have inconsistent chamber order.",
-         call. = FALSE)
-  }
-
   list(
     col_info = col_info,
-    chamber_numbers = selected_numbers,
+    chamber_numbers = selected[[1]]$numbers,
     columns = setNames(lapply(selected, `[[`, "columns"), fields)
   )
 }
