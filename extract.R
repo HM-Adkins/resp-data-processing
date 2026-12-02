@@ -3,7 +3,7 @@
 #' Separates descriptive columns from the remaining input columns.
 #'
 #' @param data Original input data frame.
-#' @param located Result of [select_chamber_subset()].
+#' @param located Result of [locate_columns()] or [select_chamber_subset()].
 #' @returns A list with `descriptive` and `time_series` data frames. The
 #'   descriptive columns are removed from `time_series`.
 #' @export
@@ -12,7 +12,8 @@ extract_data <- function(data, located) {
     "chamber", "chamber_notes", "www_g", "tww_g",
     "resp_vol_ml", "ch_vol_ml"
   )
-  columns <- unlist(located$col_info$names[fields], use.names = FALSE)
+  col_info <- if (is.null(located$col_info)) located else located$col_info
+  columns <- unlist(col_info$names[fields], use.names = FALSE)
 
   list(
     descriptive = data[, columns, drop = FALSE],
@@ -57,13 +58,14 @@ convert_descriptive_numeric_fields <- function(data) {
 
 #' Format descriptive chamber data
 #'
-#' Formats chamber metadata and orders it by the selected chambers.
+#' Formats chamber metadata. If chambers were selected, returns rows in the
+#' selected measurement-column order; otherwise retains metadata row order.
 #'
 #' @param data Descriptive data frame from [extract_data()].
-#' @param located Result of [select_chamber_subset()].
+#' @param located Result of [locate_columns()] or [select_chamber_subset()].
 #' @param experiment Experiment identifier.
 #' @param id_delimiter Separator between species and ID in chamber notes.
-#' @returns A formatted data frame with one row per selected chamber.
+#' @returns A formatted data frame with one row per retained chamber.
 #' @export
 format_descriptive_data <- function(data, located, experiment,
                                     id_delimiter = "-") {
@@ -102,6 +104,10 @@ format_descriptive_data <- function(data, located, experiment,
     tww_kg = data$tww_g / 1000
   )
 
+  if (is.null(located$col_info)) {
+    return(result)
+  }
+
   positions <- match(located$chamber_numbers, result$chamber)
   if (anyNA(positions)) {
     stop(
@@ -121,14 +127,15 @@ format_descriptive_data <- function(data, located, experiment,
 #'
 #' @param data Time-series data frame, such as `time_series` from
 #'   [extract_data()].
-#' @param located Result of [select_chamber_subset()].
+#' @param located Result of [locate_columns()] or [select_chamber_subset()].
 #' @param tz An Olson time-zone name, such as `"UTC"`.
 #' @param date_format Format of the input date-time strings, passed to
 #'   `as.POSIXct()`.
 #' @returns The input data frame with its date-time column parsed as POSIXct.
 #' @export
 format_time_series <- function(data, located, tz, date_format) {
-  column <- located$col_info$names$datetime
+  col_info <- if (is.null(located$col_info)) located else located$col_info
+  column <- col_info$names$datetime
   parsed <- suppressWarnings(as.POSIXct(
     as.character(data[[column]]),
     format = date_format,
@@ -223,7 +230,7 @@ rate_elapsed_seconds <- function(data, time_column) {
 #' M phase are also excluded. Rate data retain all rows in the window.
 #'
 #' @param data Data returned by [format_time_series()].
-#' @param located Result of [select_chamber_subset()].
+#' @param located Result of [locate_columns()] or [select_chamber_subset()].
 #' @param data_type Either `"concentration"` or `"rate"`.
 #' @param start_time,end_time Boundaries as `"YYYY-MM-DD HH:MM:SS"` strings.
 #' @param tz Olson time-zone name used to interpret the boundaries.
@@ -232,13 +239,14 @@ rate_elapsed_seconds <- function(data, time_column) {
 extract_experimental_data <- function(data, located, data_type, start_time,
                                       end_time, tz) {
   data_type <- match.arg(data_type, c("concentration", "rate"))
-  datetime_column <- located$col_info$names$datetime
+  col_info <- if (is.null(located$col_info)) located else located$col_info
+  datetime_column <- col_info$names$datetime
   experimental <- filter_time_window(
     data, datetime_column, start_time, end_time, tz
   )
 
   if (data_type == "concentration") {
-    phase_col <- located$col_info$names$phase
+    phase_col <- col_info$names$phase
     phase_data <- filter_complete_concentration_phases(
       experimental, phase_col, datetime_column
     )
@@ -248,13 +256,50 @@ extract_experimental_data <- function(data, located, data_type, start_time,
     ))
   } else {
     seconds <- rate_elapsed_seconds(
-      experimental, located$col_info$names$time_sec
+      experimental, col_info$names$time_sec
     )
   }
 
   experimental$time_sec <- seconds
   experimental$time_hour <- seconds / 3600
   experimental
+}
+
+#' Match all measurement columns by chamber number
+match_all_chamber_columns <- function(col_info, data_type) {
+  fields <- if (data_type == "concentration") "o2" else c("mo2", "slope", "r2")
+  matched <- lapply(fields, function(field) {
+    columns <- col_info$names[[field]]
+    if (is.null(columns) || length(columns) == 0L) {
+      stop("Missing ", field, " measurement columns.", call. = FALSE)
+    }
+
+    matches <- regexec("ch[.\\s]*(\\d+)", columns, ignore.case = TRUE, perl = TRUE)
+    numbers <- vapply(regmatches(columns, matches), function(match) {
+      if (length(match) < 2L) return(NA_integer_)
+      suppressWarnings(as.integer(match[2]))
+    }, integer(1))
+    if (anyNA(numbers) || anyDuplicated(numbers)) {
+      stop("Invalid or duplicate chamber numbers in ", field, " columns.",
+           call. = FALSE)
+    }
+    list(numbers = numbers, columns = columns)
+  })
+
+  chamber_numbers <- matched[[1]]$numbers
+  columns <- lapply(seq_along(fields), function(i) {
+    positions <- match(chamber_numbers, matched[[i]]$numbers)
+    if (anyNA(positions) || length(matched[[i]]$numbers) != length(chamber_numbers)) {
+      stop("Measurement columns have inconsistent chambers for ", fields[i], ".",
+           call. = FALSE)
+    }
+    matched[[i]]$columns[positions]
+  })
+  list(
+    col_info = col_info,
+    chamber_numbers = chamber_numbers,
+    columns = setNames(columns, fields)
+  )
 }
 
 #' Calculate mean ambient temperature for each row
@@ -318,12 +363,15 @@ build_one_chamber <- function(data, descriptive_row, located, index,
 #'
 #' @param data Data returned by [extract_experimental_data()].
 #' @param descriptive_data Data returned by [format_descriptive_data()].
-#' @param located Result of [select_chamber_subset()].
+#' @param located Result of [locate_columns()] or [select_chamber_subset()].
 #' @param data_type Either `"concentration"` or `"rate"`.
-#' @returns A named list of chamber data frames.
+#' @returns A named list of chamber data frames in measurement-column order.
 #' @export
 build_chamber_list <- function(data, descriptive_data, located, data_type) {
   data_type <- match.arg(data_type, c("concentration", "rate"))
+  if (is.null(located$col_info)) {
+    located <- match_all_chamber_columns(located, data_type)
+  }
   fields <- if (data_type == "concentration") {
     "o2"
   } else {
