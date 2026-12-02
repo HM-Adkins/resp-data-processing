@@ -55,14 +55,14 @@ locate_columns <- function(data, data_type = c("concentration", "rate")) {
 
   validate_required_columns(result, data_type)
   fields <- if (data_type == "concentration") "o2" else c("mo2", "slope", "r2")
-  chamber_orders <- setNames(lapply(fields, function(field) {
+  extracted_chambers <- setNames(lapply(fields, function(field) {
     extract_chamber_numbers(result$names[[field]])
   }), fields)
-  validate_column_order(chamber_orders)
+  validate_column_order(extracted_chambers)
 
-  result$chambers <- setNames(lapply(seq_along(chamber_orders[[1]]), function(i) {
+  result$chambers <- setNames(lapply(seq_along(extracted_chambers[[1]]), function(i) {
     setNames(lapply(fields, function(field) result$idx[[field]][i]), fields)
-  }), as.character(chamber_orders[[1]]))
+  }), as.character(extracted_chambers[[1]]))
   result
 }
 
@@ -114,18 +114,18 @@ validate_required_columns <- function(col_info, data_type) {
 
 #' Validate measurement chamber numbers and order
 #'
-#' @param chamber_orders Named list of chamber-number vectors, one per field.
+#' @param extracted_chambers Named list of chamber-number vectors, one per field.
 #' @returns Invisibly returns `NULL` when validation succeeds; otherwise errors.
-validate_column_order <- function(chamber_orders) {
-  for (field in names(chamber_orders)) {
-    numbers <- chamber_orders[[field]]
+validate_column_order <- function(extracted_chambers) {
+  for (field in names(extracted_chambers)) {
+    numbers <- extracted_chambers[[field]]
     if (anyNA(numbers) || anyDuplicated(numbers)) {
       stop("Invalid or duplicate chamber numbers in ", field, " columns.",
            call. = FALSE)
     }
   }
-  if (any(!vapply(chamber_orders, function(numbers) {
-    identical(numbers, chamber_orders[[1]])
+  if (any(!vapply(extracted_chambers, function(numbers) {
+    identical(numbers, extracted_chambers[[1]])
   }, logical(1)))) {
     stop("Measurement columns have inconsistent chamber order.", call. = FALSE)
   }
