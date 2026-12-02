@@ -53,21 +53,7 @@ locate_columns <- function(data, data_type = c("concentration", "rate")) {
   }
 
   validate_columns(result, data_type)
-  if (data_type == "rate") {
-    chamber_orders <- lapply(c("mo2", "slope", "r2"), function(field) {
-      numbers <- chamber_numbers_from_columns(result$names[[field]])
-      if (anyNA(numbers) || anyDuplicated(numbers)) {
-        stop("Invalid or duplicate chamber numbers in ", field, " columns.",
-             call. = FALSE)
-      }
-      numbers
-    })
-    if (any(!vapply(chamber_orders, function(numbers) {
-      identical(numbers, chamber_orders[[1]])
-    }, logical(1)))) {
-      stop("Measurement columns have inconsistent chamber order.", call. = FALSE)
-    }
-  }
+  validate_column_order(result, data_type)
   result
 }
 
@@ -114,6 +100,31 @@ validate_columns <- function(col_info, data_type) {
          call. = FALSE)
   }
 
+  invisible(NULL)
+}
+
+#' Validate rate measurement chamber order
+#'
+#' @param col_info A list returned by [locate_columns()].
+#' @param data_type Either `"concentration"` or `"rate"`.
+#' @returns Invisibly returns `NULL` when validation succeeds; otherwise errors.
+validate_column_order <- function(col_info, data_type) {
+  data_type <- match.arg(data_type, c("concentration", "rate"))
+  if (data_type == "concentration") return(invisible(NULL))
+
+  chamber_orders <- lapply(c("mo2", "slope", "r2"), function(field) {
+    numbers <- chamber_numbers_from_columns(col_info$names[[field]])
+    if (anyNA(numbers) || anyDuplicated(numbers)) {
+      stop("Invalid or duplicate chamber numbers in ", field, " columns.",
+           call. = FALSE)
+    }
+    numbers
+  })
+  if (any(!vapply(chamber_orders, function(numbers) {
+    identical(numbers, chamber_orders[[1]])
+  }, logical(1)))) {
+    stop("Measurement columns have inconsistent chamber order.", call. = FALSE)
+  }
   invisible(NULL)
 }
 
