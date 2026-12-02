@@ -20,27 +20,6 @@ extract_data <- function(data, located) {
   )
 }
 
-#' Keep rows with chamber notes
-filter_descriptive_rows <- function(data) {
-  notes <- as.character(data$chamber_notes)
-  data <- data[!is.na(notes) & nzchar(trimws(notes)), , drop = FALSE]
-  if (nrow(data) == 0L) {
-    stop("No chamber metadata rows found.", call. = FALSE)
-  }
-  data
-}
-
-#' Parse chamber numbers from labels
-parse_chamber_numbers <- function(chamber_text) {
-  chamber <- suppressWarnings(as.integer(
-    regmatches(chamber_text, regexpr("[0-9]+", chamber_text))
-  ))
-  if (anyNA(chamber) || anyDuplicated(chamber)) {
-    stop("Metadata must identify each chamber exactly once.", call. = FALSE)
-  }
-  chamber
-}
-
 #' Parse species and IDs from chamber notes
 parse_chamber_notes <- function(notes, id_delimiter) {
   parsed <- strsplit(as.character(notes), id_delimiter, fixed = TRUE)
@@ -93,8 +72,20 @@ format_descriptive_data <- function(data, located, experiment,
     "resp_vol_ml", "ch_vol_ml"
   )
   names(data) <- fields
-  data <- filter_descriptive_rows(data)
-  chamber <- parse_chamber_numbers(as.character(data$chamber))
+  notes <- as.character(data$chamber_notes)
+  data <- data[!is.na(notes) & nzchar(trimws(notes)), , drop = FALSE]
+  if (nrow(data) == 0L) {
+    stop("No chamber metadata rows found.", call. = FALSE)
+  }
+
+  chamber_text <- as.character(data$chamber)
+  chamber <- suppressWarnings(as.integer(
+    regmatches(chamber_text, regexpr("[0-9]+", chamber_text))
+  ))
+  if (anyNA(chamber) || anyDuplicated(chamber)) {
+    stop("Metadata must identify each chamber exactly once.", call. = FALSE)
+  }
+
   notes <- parse_chamber_notes(data$chamber_notes, id_delimiter)
   data <- convert_descriptive_numeric_fields(data)
 
@@ -214,12 +205,6 @@ filter_complete_concentration_phases <- function(data, phase_column,
   list(data = data[keep, , drop = FALSE], origin = origin)
 }
 
-#' Calculate elapsed seconds from date-times
-concentration_elapsed_seconds <- function(data, datetime_column, origin) {
-  dates <- data[[datetime_column]]
-  as.numeric(difftime(dates, origin, units = "secs"))
-}
-
 #' Calculate elapsed seconds from rate input
 rate_elapsed_seconds <- function(data, time_column) {
   seconds <- suppressWarnings(as.numeric(as.character(data[[time_column]])))
@@ -258,9 +243,9 @@ extract_experimental_data <- function(data, located, data_type, start_time,
       experimental, phase_col, datetime_column
     )
     experimental <- phase_data$data
-    seconds <- concentration_elapsed_seconds(
-      experimental, datetime_column, phase_data$origin
-    )
+    seconds <- as.numeric(difftime(
+      experimental[[datetime_column]], phase_data$origin, units = "secs"
+    ))
   } else {
     seconds <- rate_elapsed_seconds(
       experimental, located$col_info$names$time_sec
@@ -270,28 +255,6 @@ extract_experimental_data <- function(data, located, data_type, start_time,
   experimental$time_sec <- seconds
   experimental$time_hour <- seconds / 3600
   experimental
-}
-
-#' Validate chamber inputs and match metadata rows
-validate_chamber_build_inputs <- function(descriptive_data, located,
-                                          data_type) {
-  fields <- if (data_type == "concentration") {
-    "o2"
-  } else {
-    c("mo2", "slope", "r2")
-  }
-
-  if (!all(fields %in% names(located$columns))) {
-    stop("Located columns do not match data_type.", call. = FALSE)
-  }
-
-  positions <- match(located$chamber_numbers, descriptive_data$chamber)
-  if (anyNA(positions) || anyDuplicated(descriptive_data$chamber)) {
-    stop("Descriptive data must contain exactly one row for each chamber.",
-         call. = FALSE)
-  }
-
-  list(positions = positions)
 }
 
 #' Calculate mean ambient temperature for each row
@@ -310,9 +273,21 @@ average_ambient_temperature <- function(data, temperature_columns) {
   avg_temp
 }
 
-#' Add measurement columns to one chamber data frame
-add_chamber_measurements <- function(result, data, located, index,
-                                     descriptive_row, data_type) {
+#' Build one chamber data frame
+build_one_chamber <- function(data, descriptive_row, located, index,
+                              avg_temp, data_type) {
+  result <- data.frame(
+    experiment = descriptive_row$experiment,
+    chamber = descriptive_row$chamber,
+    species = descriptive_row$species,
+    id = descriptive_row$id,
+    datetime = data[[located$col_info$names$datetime]],
+    time_sec = data$time_sec,
+    time_hour = data$time_hour,
+    time = data$time_hour,
+    avg_temp = avg_temp
+  )
+
   if (data_type == "concentration") {
     result$phase <- data[[located$col_info$names$phase]]
     result$o2 <- data[[located$columns$o2[index]]]
@@ -336,26 +311,6 @@ add_chamber_measurements <- function(result, data, located, index,
   result
 }
 
-#' Build one chamber data frame
-build_one_chamber <- function(data, descriptive_row, located, index,
-                              avg_temp, data_type) {
-  result <- data.frame(
-    experiment = descriptive_row$experiment,
-    chamber = descriptive_row$chamber,
-    species = descriptive_row$species,
-    id = descriptive_row$id,
-    datetime = data[[located$col_info$names$datetime]],
-    time_sec = data$time_sec,
-    time_hour = data$time_hour,
-    time = data$time_hour,
-    avg_temp = avg_temp
-  )
-
-  add_chamber_measurements(
-    result, data, located, index, descriptive_row, data_type
-  )
-}
-
 #' Build a chamber list
 #'
 #' Combines each chamber's metadata and matched measurements with experimental
@@ -369,9 +324,21 @@ build_one_chamber <- function(data, descriptive_row, located, index,
 #' @export
 build_chamber_list <- function(data, descriptive_data, located, data_type) {
   data_type <- match.arg(data_type, c("concentration", "rate"))
-  inputs <- validate_chamber_build_inputs(
-    descriptive_data, located, data_type
-  )
+  fields <- if (data_type == "concentration") {
+    "o2"
+  } else {
+    c("mo2", "slope", "r2")
+  }
+  if (!all(fields %in% names(located$columns))) {
+    stop("Located columns do not match data_type.", call. = FALSE)
+  }
+
+  positions <- match(located$chamber_numbers, descriptive_data$chamber)
+  if (anyNA(positions) || anyDuplicated(descriptive_data$chamber)) {
+    stop("Descriptive data must contain exactly one row for each chamber.",
+         call. = FALSE)
+  }
+
   avg_temp <- average_ambient_temperature(
     data, located$col_info$names$temp
   )
@@ -379,7 +346,7 @@ build_chamber_list <- function(data, descriptive_data, located, data_type) {
   chambers <- lapply(seq_along(located$chamber_numbers), function(i) {
     build_one_chamber(
       data,
-      descriptive_data[inputs$positions[i], , drop = FALSE],
+      descriptive_data[positions[i], , drop = FALSE],
       located,
       i,
       avg_temp,
