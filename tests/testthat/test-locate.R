@@ -66,6 +66,27 @@ testthat::test_that("concentration columns map original positions by chamber", {
                          "duplicate chamber numbers in o2")
 })
 
+testthat::test_that("column order validation runs only for rate input", {
+  data <- data.frame(
+    Chamber = 1, `Chamber notes` = "Fish-A", www = 100, tww = 80,
+    `Resp vol` = 250, `Chamber vol` = 500, DateTime = "2023-07-26",
+    Phase = "F1", `CH1 O2 mgO2` = 1, `Time sec` = 0, `CH1 MO2` = 1,
+    `CH1 slope` = -1, `CH1 R2` = .9, check.names = FALSE
+  )
+  env <- new.env(parent = environment(locate_columns))
+  env$validate_column_order <- function(extracted_chambers) {
+    stop("order check called", call. = FALSE)
+  }
+  locate <- locate_columns
+  environment(locate) <- env
+
+  testthat::expect_silent(locate(data, "concentration"))
+  testthat::expect_error(locate(data, "rate"), "order check called")
+  data$`CH1 O2 mgO2 extra` <- 2
+  testthat::expect_error(locate(data, "concentration"),
+                         "duplicate chamber numbers in o2")
+})
+
 testthat::test_that("rate columns must have valid unique chamber numbers", {
   data <- data.frame(
     Chamber = 1, `Chamber notes` = "Fish-A", www = 100, tww = 80,
