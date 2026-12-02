@@ -3,7 +3,7 @@
 #' Separates descriptive columns from the remaining input columns.
 #'
 #' @param data Original input data frame.
-#' @param located Result of `locate$match_chamber_columns()`.
+#' @param located Result of [select_chamber_subset()].
 #' @returns A list with `descriptive` and `time_series` data frames. The
 #'   descriptive columns are removed from `time_series`.
 #' @export
@@ -20,13 +20,64 @@ extract_descriptive_data <- function(data, located) {
   )
 }
 
+filter_descriptive_rows <- function(data) {
+  notes <- as.character(data$chamber_notes)
+  data <- data[!is.na(notes) & nzchar(trimws(notes)), , drop = FALSE]
+  if (nrow(data) == 0L) {
+    stop("No chamber metadata rows found.", call. = FALSE)
+  }
+  data
+}
+
+parse_chamber_numbers <- function(chamber_text) {
+  chamber <- suppressWarnings(as.integer(
+    regmatches(chamber_text, regexpr("[0-9]+", chamber_text))
+  ))
+  if (anyNA(chamber) || anyDuplicated(chamber)) {
+    stop("Metadata must identify each chamber exactly once.", call. = FALSE)
+  }
+  chamber
+}
+
+parse_chamber_notes <- function(notes, id_delimiter) {
+  parsed <- strsplit(as.character(notes), id_delimiter, fixed = TRUE)
+  valid <- vapply(parsed, function(x) {
+    length(x) >= 2L &&
+      nzchar(trimws(x[1])) &&
+      nzchar(trimws(paste(x[-1], collapse = id_delimiter)))
+  }, logical(1))
+  if (any(!valid)) {
+    stop("Chamber notes must contain species and ID.", call. = FALSE)
+  }
+
+  list(
+    species = vapply(parsed, function(x) trimws(x[1]), character(1)),
+    id = vapply(parsed, function(x) {
+      trimws(paste(x[-1], collapse = id_delimiter))
+    }, character(1))
+  )
+}
+
+convert_descriptive_numeric_fields <- function(data) {
+  fields <- c("www_g", "tww_g", "resp_vol_ml", "ch_vol_ml")
+  for (field in fields) {
+    values <- as.character(data[[field]])
+    values[!is.na(values) & !nzchar(trimws(values))] <- NA_character_
+    converted <- suppressWarnings(as.numeric(values))
+    if (any(!is.na(values) & !is.finite(converted))) {
+      stop("Invalid values in ", field, ".", call. = FALSE)
+    }
+    data[[field]] <- converted
+  }
+  data
+}
+
 #' Format descriptive chamber data
 #'
-#' Parses chamber numbers, species and IDs; converts measurements to numeric;
-#' calculates weights in kilograms; and orders rows by chamber.
+#' Formats chamber metadata and orders it by the selected chambers.
 #'
 #' @param data Descriptive data frame from [extract_descriptive_data()].
-#' @param located Result of `locate$match_chamber_columns()`.
+#' @param located Result of [select_chamber_subset()].
 #' @param experiment Experiment identifier.
 #' @param id_delimiter Separator between species and ID in chamber notes.
 #' @returns A formatted data frame with one row per selected chamber.
@@ -38,53 +89,16 @@ format_descriptive_data <- function(data, located, experiment,
     "resp_vol_ml", "ch_vol_ml"
   )
   names(data) <- fields
-
-  notes <- as.character(data$chamber_notes)
-  data <- data[!is.na(notes) & nzchar(trimws(notes)), , drop = FALSE]
-  if (nrow(data) == 0L) {
-    stop("No chamber metadata rows found.", call. = FALSE)
-  }
-
-  chamber_text <- as.character(data$chamber)
-  chamber <- suppressWarnings(as.integer(
-    regmatches(chamber_text, regexpr("[0-9]+", chamber_text))
-  ))
-  if (anyNA(chamber) || anyDuplicated(chamber)) {
-    stop("Metadata must identify each chamber exactly once.", call. = FALSE)
-  }
-
-  notes <- strsplit(as.character(data$chamber_notes), id_delimiter, fixed = TRUE)
-  valid_notes <- vapply(notes, function(x) {
-    length(x) >= 2L &&
-      nzchar(trimws(x[1])) &&
-      nzchar(trimws(paste(x[-1], collapse = id_delimiter)))
-  }, logical(1))
-  if (any(!valid_notes)) {
-    stop("Chamber notes must contain species and ID.", call. = FALSE)
-  }
-
-  species <- vapply(notes, function(x) trimws(x[1]), character(1))
-  id <- vapply(notes, function(x) {
-    trimws(paste(x[-1], collapse = id_delimiter))
-  }, character(1))
-
-  numeric_fields <- c("www_g", "tww_g", "resp_vol_ml", "ch_vol_ml")
-  for (field in numeric_fields) {
-    values <- as.character(data[[field]])
-    values[!is.na(values) & !nzchar(trimws(values))] <- NA_character_
-    converted <- suppressWarnings(as.numeric(values))
-
-    if (any(!is.na(values) & !is.finite(converted))) {
-      stop("Invalid values in ", field, ".", call. = FALSE)
-    }
-    data[[field]] <- converted
-  }
+  data <- filter_descriptive_rows(data)
+  chamber <- parse_chamber_numbers(as.character(data$chamber))
+  notes <- parse_chamber_notes(data$chamber_notes, id_delimiter)
+  data <- convert_descriptive_numeric_fields(data)
 
   result <- data.frame(
     experiment = experiment,
     chamber = chamber,
-    species = species,
-    id = id,
+    species = notes$species,
+    id = notes$id,
     www_g = data$www_g,
     tww_g = data$tww_g,
     resp_vol_ml = data$resp_vol_ml,
@@ -112,7 +126,7 @@ format_descriptive_data <- function(data, located, experiment,
 #'
 #' @param data Time-series data frame, such as `time_series` from
 #'   [extract_descriptive_data()].
-#' @param located Result of `locate$match_chamber_columns()`.
+#' @param located Result of [select_chamber_subset()].
 #' @param tz An Olson time-zone name, such as `"UTC"`.
 #' @param date_format Format of the input date-time strings, passed to
 #'   `as.POSIXct()`.
@@ -138,6 +152,75 @@ format_time_series <- function(data, located, tz, date_format) {
   data
 }
 
+filter_time_window <- function(data, datetime_column, start_time, end_time,
+                               tz) {
+  start <- as.POSIXct(start_time, format = "%Y-%m-%d %H:%M:%S", tz = tz)
+  end <- as.POSIXct(end_time, format = "%Y-%m-%d %H:%M:%S", tz = tz)
+  if (start >= end) {
+    stop("Experiment start time must be before end time.", call. = FALSE)
+  }
+
+  datetime <- data[[datetime_column]]
+  experimental <- data[datetime >= start & datetime <= end, , drop = FALSE]
+  if (nrow(experimental) == 0L) {
+    stop("No observations found in the experiment window.", call. = FALSE)
+  }
+  experimental
+}
+
+filter_complete_concentration_phases <- function(data, phase_column,
+                                                 datetime_column) {
+  phases <- toupper(trimws(as.character(data[[phase_column]])))
+  f1_rows <- which(!is.na(phases) & phases == "F1")
+  if (length(f1_rows) == 0L) {
+    stop("No F1 phase found in the experiment window.", call. = FALSE)
+  }
+
+  origin <- data[[datetime_column]][f1_rows[1]]
+  data <- data[seq.int(f1_rows[1], nrow(data)), , drop = FALSE]
+  phases <- toupper(trimws(as.character(data[[phase_column]])))
+
+  loop_rows <- grepl("^[FWM][0-9]+$", phases)
+  phase_numbers <- suppressWarnings(as.integer(sub("^[FWM]", "", phases)))
+  loops <- unique(phase_numbers[loop_rows])
+  m_counts <- vapply(loops, function(loop_number) {
+    sum(phases == paste0("M", loop_number), na.rm = TRUE)
+  }, integer(1))
+
+  incomplete_loops <- loops[m_counts < 300L]
+  keep <- !(loop_rows & phase_numbers %in% incomplete_loops)
+  data <- data[keep, , drop = FALSE]
+  phases <- toupper(trimws(as.character(data[[phase_column]])))
+
+  m_rows <- grepl("^M[0-9]+$", phases)
+  if (!any(m_rows)) {
+    stop("No M phases with at least 300 observations remain.", call. = FALSE)
+  }
+
+  last_complete_m <- max(as.integer(sub("^M", "", phases[m_rows])))
+  fw_rows <- grepl("^[FW][0-9]+$", phases)
+  fw_numbers <- suppressWarnings(
+    as.integer(sub("^[FW]", "", phases[fw_rows]))
+  )
+  keep <- rep(TRUE, nrow(data))
+  keep[fw_rows] <- fw_numbers <= last_complete_m
+
+  list(data = data[keep, , drop = FALSE], origin = origin)
+}
+
+concentration_elapsed_seconds <- function(data, datetime_column, origin) {
+  dates <- data[[datetime_column]]
+  as.numeric(difftime(dates, origin, units = "secs"))
+}
+
+rate_elapsed_seconds <- function(data, time_column) {
+  seconds <- suppressWarnings(as.numeric(as.character(data[[time_column]])))
+  if (any(!is.finite(seconds))) {
+    stop("Rate input contains invalid time-in-seconds values.", call. = FALSE)
+  }
+  seconds - seconds[1]
+}
+
 
 #' Extract the experimental time window
 #'
@@ -147,7 +230,7 @@ format_time_series <- function(data, located, tz, date_format) {
 #' M phase are also excluded. Rate data retain all rows in the window.
 #'
 #' @param data Data returned by [format_time_series()].
-#' @param located Result of `locate$match_chamber_columns()`.
+#' @param located Result of [select_chamber_subset()].
 #' @param data_type Either `"concentration"` or `"rate"`.
 #' @param start_time,end_time Boundaries as `"YYYY-MM-DD HH:MM:SS"` strings.
 #' @param tz Olson time-zone name used to interpret the boundaries.
@@ -156,74 +239,24 @@ format_time_series <- function(data, located, tz, date_format) {
 extract_experimental_data <- function(data, located, data_type, start_time,
                                       end_time, tz) {
   data_type <- match.arg(data_type, c("concentration", "rate"))
-
-  start <- as.POSIXct(start_time, format = "%Y-%m-%d %H:%M:%S", tz = tz)
-  end <- as.POSIXct(end_time, format = "%Y-%m-%d %H:%M:%S", tz = tz)
-  if (start >= end) {
-    stop("Experiment start time must be before end time.",
-         call. = FALSE)
-  }
-
-  datetime <- data[[located$col_info$names$datetime]]
-  experimental <- data[datetime >= start & datetime <= end, , drop = FALSE]
-  if (nrow(experimental) == 0) {
-    stop("No observations found in the experiment window.", call. = FALSE)
-  }
+  datetime_column <- located$col_info$names$datetime
+  experimental <- filter_time_window(
+    data, datetime_column, start_time, end_time, tz
+  )
 
   if (data_type == "concentration") {
     phase_col <- located$col_info$names$phase
-    phases <- toupper(trimws(as.character(experimental[[phase_col]])))
-    f1_rows <- which(!is.na(phases) & phases == "F1")
-    if (length(f1_rows) == 0) {
-      stop("No F1 phase found in the experiment window.", call. = FALSE)
-    }
-
-    origin <- experimental[[located$col_info$names$datetime]][f1_rows[1]]
-    experimental <- experimental[
-      seq.int(f1_rows[1], nrow(experimental)), , drop = FALSE
-    ]
-    phases <- toupper(trimws(as.character(experimental[[phase_col]])))
-
-    loop_rows <- grepl("^[FWM][0-9]+$", phases)
-    phase_numbers <- suppressWarnings(
-      as.integer(sub("^[FWM]", "", phases))
+    phase_data <- filter_complete_concentration_phases(
+      experimental, phase_col, datetime_column
     )
-    loops <- unique(phase_numbers[loop_rows])
-    m_counts <- vapply(loops, function(loop_number) {
-      sum(phases == paste0("M", loop_number), na.rm = TRUE)
-    }, integer(1))
-
-    incomplete_loops <- loops[m_counts < 300L]
-    keep <- !(loop_rows & phase_numbers %in% incomplete_loops)
-    experimental <- experimental[keep, , drop = FALSE]
-
-    phases <- toupper(trimws(as.character(experimental[[phase_col]])))
-    m_rows <- grepl("^M[0-9]+$", phases)
-    if (!any(m_rows)) {
-      stop("No M phases with at least 300 observations remain.",
-           call. = FALSE)
-    }
-
-    last_complete_m <- max(as.integer(sub("^M", "", phases[m_rows])))
-    fw_rows <- grepl("^[FW][0-9]+$", phases)
-    fw_numbers <- suppressWarnings(
-      as.integer(sub("^[FW]", "", phases[fw_rows]))
+    experimental <- phase_data$data
+    seconds <- concentration_elapsed_seconds(
+      experimental, datetime_column, phase_data$origin
     )
-    keep <- rep(TRUE, nrow(experimental))
-    keep[fw_rows] <- fw_numbers <= last_complete_m
-    experimental <- experimental[keep, , drop = FALSE]
-
-    dates <- experimental[[located$col_info$names$datetime]]
-    seconds <- as.numeric(difftime(dates, origin, units = "secs"))
   } else {
-    seconds <- suppressWarnings(as.numeric(as.character(
-      experimental[[located$col_info$names$time_sec]]
-    )))
-    if (any(!is.finite(seconds))) {
-      stop("Rate input contains invalid time-in-seconds values.",
-           call. = FALSE)
-    }
-    seconds <- seconds - seconds[1]
+    seconds <- rate_elapsed_seconds(
+      experimental, located$col_info$names$time_sec
+    )
   }
 
   experimental$time_sec <- seconds
@@ -231,19 +264,8 @@ extract_experimental_data <- function(data, located, data_type, start_time,
   experimental
 }
 
-#' Build a chamber list
-#'
-#' Combines each chamber's metadata and matched measurements with experimental
-#' timing and mean ambient temperature. Control MO2 is retained per chamber.
-#'
-#' @param data Data returned by [extract_experimental_data()].
-#' @param descriptive_data Data returned by [format_descriptive_data()].
-#' @param located Result of `locate$match_chamber_columns()`.
-#' @param data_type Either `"concentration"` or `"rate"`.
-#' @returns A named list of chamber data frames.
-#' @export
-build_chamber_list <- function(data, descriptive_data, located, data_type) {
-  data_type <- match.arg(data_type, c("concentration", "rate"))
+validate_chamber_build_inputs <- function(descriptive_data, located,
+                                          data_type) {
   fields <- if (data_type == "concentration") {
     "o2"
   } else {
@@ -260,54 +282,97 @@ build_chamber_list <- function(data, descriptive_data, located, data_type) {
          call. = FALSE)
   }
 
-  temps <- located$col_info$names$temp
-  if (is.null(temps) || length(temps) == 0L) {
-    avg_temp <- rep(NA_real_, nrow(data))
-  } else {
-    if (!all(vapply(data[temps], is.numeric, logical(1)))) {
-      stop("Ambient temperature columns must be numeric.", call. = FALSE)
-    }
-    avg_temp <- rowMeans(data[, temps, drop = FALSE], na.rm = TRUE)
-    avg_temp[is.nan(avg_temp)] <- NA_real_
+  list(positions = positions)
+}
+
+average_ambient_temperature <- function(data, temperature_columns) {
+  if (is.null(temperature_columns) || length(temperature_columns) == 0L) {
+    return(rep(NA_real_, nrow(data)))
+  }
+  if (!all(vapply(data[temperature_columns], is.numeric, logical(1)))) {
+    stop("Ambient temperature columns must be numeric.", call. = FALSE)
   }
 
+  avg_temp <- rowMeans(
+    data[, temperature_columns, drop = FALSE], na.rm = TRUE
+  )
+  avg_temp[is.nan(avg_temp)] <- NA_real_
+  avg_temp
+}
+
+add_chamber_measurements <- function(result, data, located, index,
+                                     descriptive_row, data_type) {
+  if (data_type == "concentration") {
+    result$phase <- data[[located$col_info$names$phase]]
+    result$o2 <- data[[located$columns$o2[index]]]
+    return(result)
+  }
+
+  result$r2 <- data[[located$columns$r2[index]]]
+  result$slope <- data[[located$columns$slope[index]]]
+  mo2 <- data[[located$columns$mo2[index]]]
+  if (!is.numeric(mo2)) {
+    stop("MO2 columns must be numeric.", call. = FALSE)
+  }
+
+  if (descriptive_row$id == "Control") {
+    result$raw_mo2_kg_www <- NA_real_
+    result$raw_mo2_ch <- mo2
+  } else {
+    result$raw_mo2_kg_www <- mo2
+    result$raw_mo2_ch <- mo2 * descriptive_row$www_kg
+  }
+  result
+}
+
+build_one_chamber <- function(data, descriptive_row, located, index,
+                              avg_temp, data_type) {
+  result <- data.frame(
+    experiment = descriptive_row$experiment,
+    chamber = descriptive_row$chamber,
+    species = descriptive_row$species,
+    id = descriptive_row$id,
+    datetime = data[[located$col_info$names$datetime]],
+    time_sec = data$time_sec,
+    time_hour = data$time_hour,
+    time = data$time_hour,
+    avg_temp = avg_temp
+  )
+
+  add_chamber_measurements(
+    result, data, located, index, descriptive_row, data_type
+  )
+}
+
+#' Build a chamber list
+#'
+#' Combines each chamber's metadata and matched measurements with experimental
+#' timing and mean ambient temperature. Control MO2 is retained per chamber.
+#'
+#' @param data Data returned by [extract_experimental_data()].
+#' @param descriptive_data Data returned by [format_descriptive_data()].
+#' @param located Result of [select_chamber_subset()].
+#' @param data_type Either `"concentration"` or `"rate"`.
+#' @returns A named list of chamber data frames.
+#' @export
+build_chamber_list <- function(data, descriptive_data, located, data_type) {
+  data_type <- match.arg(data_type, c("concentration", "rate"))
+  inputs <- validate_chamber_build_inputs(
+    descriptive_data, located, data_type
+  )
+  avg_temp <- average_ambient_temperature(
+    data, located$col_info$names$temp
+  )
+
   chambers <- lapply(seq_along(located$chamber_numbers), function(i) {
-    meta <- descriptive_data[positions[i], , drop = FALSE]
-
-    result <- data.frame(
-      experiment = meta$experiment,
-      chamber = meta$chamber,
-      species = meta$species,
-      id = meta$id,
-      datetime = data[[located$col_info$names$datetime]],
-      time_sec = data$time_sec,
-      time_hour = data$time_hour,
-      time = data$time_hour,
-      avg_temp = avg_temp
+    build_one_chamber(
+      data,
+      descriptive_data[inputs$positions[i], , drop = FALSE],
+      located,
+      i,
+      avg_temp,
+      data_type
     )
-
-    if (data_type == "concentration") {
-      result$phase <- data[[located$col_info$names$phase]]
-      result$o2 <- data[[located$columns$o2[i]]]
-    } else {
-      result$r2 <- data[[located$columns$r2[i]]]
-      result$slope <- data[[located$columns$slope[i]]]
-      mo2 <- data[[located$columns$mo2[i]]]
-
-      if (!is.numeric(mo2)) {
-        stop("MO2 columns must be numeric.", call. = FALSE)
-      }
-
-      if (meta$id == "Control") {
-        result$raw_mo2_kg_www <- NA_real_
-        result$raw_mo2_ch <- mo2
-      } else {
-        result$raw_mo2_kg_www <- mo2
-        result$raw_mo2_ch <- mo2 * meta$www_kg
-      }
-    }
-
-    result
   })
 
   names(chambers) <- paste0("CH", located$chamber_numbers)
