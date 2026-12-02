@@ -52,7 +52,7 @@ locate_columns <- function(data, data_type = c("concentration", "rate")) {
     result$names[[nm]] <- names(data)[matches]
   }
 
-  validate_columns(result, data_type)
+  validate_required_columns(result, data_type)
   validate_column_order(result, data_type)
   result
 }
@@ -79,7 +79,7 @@ chamber_numbers_from_columns <- function(column_names) {
 #'   data. Determines which columns are required.
 #' @returns Invisibly returns `NULL` when validation succeeds. Otherwise,
 #'   gives an error.
-validate_columns <- function(col_info, data_type) {
+validate_required_columns <- function(col_info, data_type) {
   common <- c(
     "chamber", "chamber_notes", "www_g", "tww_g",
     "resp_vol_ml", "ch_vol_ml", "datetime"
