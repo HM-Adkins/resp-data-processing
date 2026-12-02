@@ -1,4 +1,4 @@
-#' Extract descriptive and time-series data
+#' Extract descriptive and time-series data frames
 #'
 #' Separates descriptive columns from the remaining input columns.
 #'
@@ -7,7 +7,7 @@
 #' @returns A list with `descriptive` and `time_series` data frames. The
 #'   descriptive columns are removed from `time_series`.
 #' @export
-extract_descriptive_data <- function(data, located) {
+extract_data <- function(data, located) {
   fields <- c(
     "chamber", "chamber_notes", "www_g", "tww_g",
     "resp_vol_ml", "ch_vol_ml"
@@ -76,7 +76,7 @@ convert_descriptive_numeric_fields <- function(data) {
 #'
 #' Formats chamber metadata and orders it by the selected chambers.
 #'
-#' @param data Descriptive data frame from [extract_descriptive_data()].
+#' @param data Descriptive data frame from [extract_data()].
 #' @param located Result of [select_chamber_subset()].
 #' @param experiment Experiment identifier.
 #' @param id_delimiter Separator between species and ID in chamber notes.
@@ -125,7 +125,7 @@ format_descriptive_data <- function(data, located, experiment,
 #' Parses the located date-time column in the specified time zone.
 #'
 #' @param data Time-series data frame, such as `time_series` from
-#'   [extract_descriptive_data()].
+#'   [extract_data()].
 #' @param located Result of [select_chamber_subset()].
 #' @param tz An Olson time-zone name, such as `"UTC"`.
 #' @param date_format Format of the input date-time strings, passed to

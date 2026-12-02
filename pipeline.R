@@ -10,13 +10,13 @@ data_type <- "concentration"
 
 col_info <- locate_columns(data, data_type = "concentration")
 
-located <- select_chamber_columns(
+located <- select_chamber_subset(
   col_info,
   data_type = "concentration",
   chamber_numbers = 1:8
 )
 
-extracted <- extract_descriptive_data(data, located)
+extracted <- extract_data(data, located)
 
 descriptive <- format_descriptive_data(
   extracted$descriptive, located, experiment = 18
