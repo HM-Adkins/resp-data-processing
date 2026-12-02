@@ -48,21 +48,20 @@ testthat::test_that("extraction accepts all chambers or a subset in input order"
   }
 })
 
-testthat::test_that("rate measurements are matched by chamber without a subset", {
-  col_info <- list(names = list(
-    datetime = "DateTime", time_sec = "Time sec",
-    mo2 = c("CH2 MO2", "CH1 MO2"),
-    slope = c("CH1 slope", "CH2 slope"),
-    r2 = c("CH1 R2", "CH2 R2")
-  ))
+testthat::test_that("rate measurements use the located chamber mapping", {
   data <- data.frame(
+    Chamber = c("CH1", "CH2"),
+    `Chamber notes` = c("Fish-A", "Control-Control"),
+    www = c(100, NA), tww = c(80, NA),
+    `Resp vol` = c(250, NA), `Chamber vol` = c(500, 500),
     DateTime = as.POSIXct(c("2023-07-26 09:00:00", "2023-07-26 09:00:01"),
                           tz = "UTC"),
     `Time sec` = c(100, 101),
     `CH2 MO2` = c(2, 3), `CH1 MO2` = c(10, 11),
-    `CH1 slope` = c(-1, -2), `CH2 slope` = c(-3, -4),
-    `CH1 R2` = c(.9, .8), `CH2 R2` = c(.7, .6), check.names = FALSE
+    `CH2 slope` = c(-3, -4), `CH1 slope` = c(-1, -2),
+    `CH2 R2` = c(.7, .6), `CH1 R2` = c(.9, .8), check.names = FALSE
   )
+  col_info <- locate_columns(data, "rate")
   desc <- data.frame(
     experiment = 1, chamber = c(1L, 2L), species = c("Fish", "Control"),
     id = c("A", "Control"), www_kg = c(.1, NA_real_)
@@ -80,10 +79,7 @@ testthat::test_that("rate measurements are matched by chamber without a subset",
   testthat::expect_equal(chambers$CH1$raw_mo2_ch, c(1, 1.1))
   testthat::expect_equal(chambers$CH1$time_sec, c(0, 1))
 
-  aligned <- col_info
-  aligned$names$slope <- rev(aligned$names$slope)
-  aligned$names$r2 <- rev(aligned$names$r2)
-  selected <- select_chamber_subset(aligned, "rate", c(1, 2))
+  selected <- select_chamber_subset(col_info, "rate", c(1, 2))
   selected_chambers <- build_chamber_list(
     experimental, desc, selected, "rate"
   )
@@ -91,14 +87,10 @@ testthat::test_that("rate measurements are matched by chamber without a subset",
   testthat::expect_equal(selected_chambers$CH2$slope, c(-3, -4))
   testthat::expect_equal(selected_chambers$CH1$r2, c(.9, .8))
 
-  missing <- col_info
-  missing$names$slope <- "CH1 slope"
-  testthat::expect_error(build_chamber_list(experimental, desc, missing, "rate"),
-                         "inconsistent chambers")
-  duplicate <- col_info
-  duplicate$names$mo2 <- c("CH1 MO2", "CH1 MO2")
-  testthat::expect_error(build_chamber_list(experimental, desc, duplicate, "rate"),
-                         "duplicate chamber")
+  testthat::expect_error(
+    build_chamber_list(experimental, desc, col_info, "concentration"),
+    "do not match data_type"
+  )
 })
 
 testthat::test_that("concentration window accepts either locator result", {

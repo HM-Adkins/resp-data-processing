@@ -8,9 +8,10 @@
 #' @param data_type Either `"concentration"` or `"rate"`. `"concentration"`
 #'   for oxygen concentration observations or `"rate"` for respiration rate
 #'   data. Determines which columns are required.
-#' @returns A list with two named components. `idx` maps each located field to
-#'   its column position or positions in `data`; `names` maps each field to
-#'   the corresponding column name or names.
+#' @returns A list with `idx` and `names` for each located field, and
+#'   `chambers`, a list keyed by chamber number. Each chamber contains the
+#'   positions of its measurement columns in the original `data`. Chambers
+#'   retain the order of the O2 or MO2 columns.
 #' @export
 locate_columns <- function(data, data_type = c("concentration", "rate")) {
   data_type <- match.arg(data_type)
@@ -53,12 +54,20 @@ locate_columns <- function(data, data_type = c("concentration", "rate")) {
   }
 
   validate_required_columns(result, data_type)
-  validate_column_order(result, data_type)
+  fields <- if (data_type == "concentration") "o2" else c("mo2", "slope", "r2")
+  chamber_orders <- setNames(lapply(fields, function(field) {
+    extract_chamber_numbers(result$names[[field]])
+  }), fields)
+  validate_column_order(chamber_orders)
+
+  result$chambers <- setNames(lapply(seq_along(chamber_orders[[1]]), function(i) {
+    setNames(lapply(fields, function(field) result$idx[[field]][i]), fields)
+  }), as.character(chamber_orders[[1]]))
   result
 }
 
 #' Extract chamber numbers from measurement column names
-chamber_numbers_from_columns <- function(column_names) {
+extract_chamber_numbers <- function(column_names) {
   suppressWarnings(as.integer(stringr::str_match(
     column_names,
     stringr::regex("ch[.\\s]*(\\d+)", ignore_case = TRUE)
@@ -103,23 +112,18 @@ validate_required_columns <- function(col_info, data_type) {
   invisible(NULL)
 }
 
-#' Validate rate measurement chamber order
+#' Validate measurement chamber numbers and order
 #'
-#' @param col_info A list returned by [locate_columns()].
-#' @param data_type Either `"concentration"` or `"rate"`.
+#' @param chamber_orders Named list of chamber-number vectors, one per field.
 #' @returns Invisibly returns `NULL` when validation succeeds; otherwise errors.
-validate_column_order <- function(col_info, data_type) {
-  data_type <- match.arg(data_type, c("concentration", "rate"))
-  if (data_type == "concentration") return(invisible(NULL))
-
-  chamber_orders <- lapply(c("mo2", "slope", "r2"), function(field) {
-    numbers <- chamber_numbers_from_columns(col_info$names[[field]])
+validate_column_order <- function(chamber_orders) {
+  for (field in names(chamber_orders)) {
+    numbers <- chamber_orders[[field]]
     if (anyNA(numbers) || anyDuplicated(numbers)) {
       stop("Invalid or duplicate chamber numbers in ", field, " columns.",
            call. = FALSE)
     }
-    numbers
-  })
+  }
   if (any(!vapply(chamber_orders, function(numbers) {
     identical(numbers, chamber_orders[[1]])
   }, logical(1)))) {
@@ -149,26 +153,26 @@ select_chamber_subset <- function(col_info, data_type, chamber_numbers) {
     rate = c("mo2", "slope", "r2")
   )
 
-  selected <- lapply(fields, function(field) {
-    column_names <- col_info$names[[field]]
-    numbers <- chamber_numbers_from_columns(column_names)
-
-    missing <- setdiff(chamber_numbers, numbers)
-    if (length(missing) > 0) {
-      stop(
-        "Missing ", field, " columns for chambers: ",
-        paste(missing, collapse = ", "),
-        call. = FALSE
-      )
-    }
-
-    keep <- numbers %in% chamber_numbers
-    list(numbers = numbers[keep], columns = column_names[keep])
+  chambers <- col_info$chambers
+  if (is.null(chambers) || any(!vapply(chambers, function(chamber) {
+    all(fields %in% names(chamber))
+  }, logical(1)))) {
+    stop("Located columns do not match data_type.", call. = FALSE)
+  }
+  missing <- setdiff(as.character(chamber_numbers), names(chambers))
+  if (length(missing) > 0L) {
+    stop("Missing measurement columns for chambers: ",
+         paste(missing, collapse = ", "), call. = FALSE)
+  }
+  chambers <- chambers[names(chambers) %in% as.character(chamber_numbers)]
+  columns <- lapply(fields, function(field) {
+    positions <- vapply(chambers, `[[`, integer(1), field)
+    col_info$names[[field]][match(positions, col_info$idx[[field]])]
   })
 
   list(
     col_info = col_info,
-    chamber_numbers = selected[[1]]$numbers,
-    columns = setNames(lapply(selected, `[[`, "columns"), fields)
+    chamber_numbers = as.integer(names(chambers)),
+    columns = setNames(columns, fields)
   )
 }

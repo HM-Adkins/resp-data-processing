@@ -16,6 +16,15 @@ testthat::test_that("rate chamber order is checked before optional selection", {
   )
 
   col_info <- locate_columns(data, "rate")
+  testthat::expect_identical(names(col_info$chambers), c("2", "1"))
+  testthat::expect_identical(
+    col_info$chambers[["1"]],
+    list(mo2 = 10L, slope = 12L, r2 = 14L)
+  )
+  testthat::expect_identical(
+    col_info$chambers[["2"]],
+    list(mo2 = 9L, slope = 11L, r2 = 13L)
+  )
   selected <- select_chamber_subset(col_info, "rate", c(1, 2))
   testthat::expect_identical(selected$chamber_numbers, c(2L, 1L))
   testthat::expect_identical(selected$columns$slope, c("CH2 slope", "CH1 slope"))
@@ -33,6 +42,28 @@ testthat::test_that("rate chamber order is checked before optional selection", {
   missing <- data[, names(data) != "CH1 R2"]
   testthat::expect_error(locate_columns(missing, "rate"),
                          "inconsistent chamber order")
+})
+
+testthat::test_that("concentration columns map original positions by chamber", {
+  data <- data.frame(
+    Chamber = 1, `Chamber notes` = "Fish-A", www = 100, tww = 80,
+    `Resp vol` = 250, `Chamber vol` = 500, DateTime = "2023-07-26",
+    Phase = "F1", `CH3 O2 mgO2` = 3, `CH1 O2 mgO2` = 1,
+    check.names = FALSE
+  )
+  info <- locate_columns(data, "concentration")
+  testthat::expect_identical(info$chambers, list(
+    "3" = list(o2 = 9L), "1" = list(o2 = 10L)
+  ))
+  testthat::expect_identical(
+    select_chamber_subset(info, "concentration", c(1, 3))$chamber_numbers,
+    c(3L, 1L)
+  )
+  testthat::expect_error(select_chamber_subset(info, "concentration", 2),
+                         "Missing measurement columns for chambers: 2")
+  data$`CH1 O2 mgO2 extra` <- 2
+  testthat::expect_error(locate_columns(data, "concentration"),
+                         "duplicate chamber numbers in o2")
 })
 
 testthat::test_that("rate columns must have valid unique chamber numbers", {

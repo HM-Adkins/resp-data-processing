@@ -265,43 +265,6 @@ extract_experimental_data <- function(data, located, data_type, start_time,
   experimental
 }
 
-#' Match all measurement columns by chamber number
-match_all_chamber_columns <- function(col_info, data_type) {
-  fields <- if (data_type == "concentration") "o2" else c("mo2", "slope", "r2")
-  matched <- lapply(fields, function(field) {
-    columns <- col_info$names[[field]]
-    if (is.null(columns) || length(columns) == 0L) {
-      stop("Missing ", field, " measurement columns.", call. = FALSE)
-    }
-
-    matches <- regexec("ch[.\\s]*(\\d+)", columns, ignore.case = TRUE, perl = TRUE)
-    numbers <- vapply(regmatches(columns, matches), function(match) {
-      if (length(match) < 2L) return(NA_integer_)
-      suppressWarnings(as.integer(match[2]))
-    }, integer(1))
-    if (anyNA(numbers) || anyDuplicated(numbers)) {
-      stop("Invalid or duplicate chamber numbers in ", field, " columns.",
-           call. = FALSE)
-    }
-    list(numbers = numbers, columns = columns)
-  })
-
-  chamber_numbers <- matched[[1]]$numbers
-  columns <- lapply(seq_along(fields), function(i) {
-    positions <- match(chamber_numbers, matched[[i]]$numbers)
-    if (anyNA(positions) || length(matched[[i]]$numbers) != length(chamber_numbers)) {
-      stop("Measurement columns have inconsistent chambers for ", fields[i], ".",
-           call. = FALSE)
-    }
-    matched[[i]]$columns[positions]
-  })
-  list(
-    col_info = col_info,
-    chamber_numbers = chamber_numbers,
-    columns = setNames(columns, fields)
-  )
-}
-
 #' Calculate mean ambient temperature for each row
 average_ambient_temperature <- function(data, temperature_columns) {
   if (is.null(temperature_columns) || length(temperature_columns) == 0L) {
@@ -369,13 +332,28 @@ build_one_chamber <- function(data, descriptive_row, located, index,
 #' @export
 build_chamber_list <- function(data, descriptive_data, located, data_type) {
   data_type <- match.arg(data_type, c("concentration", "rate"))
-  if (is.null(located$col_info)) {
-    located <- match_all_chamber_columns(located, data_type)
-  }
   fields <- if (data_type == "concentration") {
     "o2"
   } else {
     c("mo2", "slope", "r2")
+  }
+  if (is.null(located$col_info)) {
+    col_info <- located
+    chambers <- col_info$chambers
+    if (is.null(chambers) || any(!vapply(chambers, function(chamber) {
+      all(fields %in% names(chamber))
+    }, logical(1)))) {
+      stop("Located columns do not match data_type.", call. = FALSE)
+    }
+    columns <- lapply(fields, function(field) {
+      indices <- vapply(chambers, `[[`, integer(1), field)
+      col_info$names[[field]][match(indices, col_info$idx[[field]])]
+    })
+    located <- list(
+      col_info = col_info,
+      chamber_numbers = as.integer(names(chambers)),
+      columns = setNames(columns, fields)
+    )
   }
   if (!all(fields %in% names(located$columns))) {
     stop("Located columns do not match data_type.", call. = FALSE)
