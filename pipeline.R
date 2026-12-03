@@ -1,45 +1,9 @@
 #!/usr/bin/env Rscript
 
 box::use(
-  . / locate[...],
-  . / extract[...],
-  . / regress[...]
-)
-
-data_type <- "concentration"
-chamber_numbers <- c(1:8)
-experiment <- "18"
-start_time <- "2023-07-26 09:00:00"
-end_time <- "2023-07-26 16:30:00"
-tz <- "America/Chicago"
-
-located <- locate_columns(data, data_type)
-located
-
-located <- select_chamber_subset(located, chamber_numbers)
-located
-
-extracted <- extract_data(data, located)
-str(extracted)
-
-metadata <- format_metadata(
-  extracted$metadata, located, experiment,
-  id_delimiter = "-"
-)
-str(metadata)
-
-time_series <- format_time_series(
-  extracted$time_series, located, tz,
-  date_format = "%m/%d/%Y/%I:%M:%S %p"
-)
-str(time_series)
-
-experimental <- extract_experimental_data(
-  time_series, located, data_type, start_time, end_time, tz
-)
-
-chambers <- build_chamber_list(
-  experimental, metadata, located, data_type
+  locate = . / locate[...],
+  extract = . / extract[...],
+  regress = . / regress[...]
 )
 
 #' Prepare rate or concentration data for analysis
