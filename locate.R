@@ -59,6 +59,7 @@ locate_columns <- function(data, data_type = c("concentration", "rate")) {
     result$names[[nm]] <- names(data)[matches]
   }
 
+  validate_required_columns(result, data_type)
   fields <- if (data_type == "concentration") "o2" else c("mo2", "slope", "r2")
   extracted_chambers <- stats::setNames(lapply(fields, function(field) {
     extract_chamber_numbers(result$names[[field]])
@@ -77,7 +78,6 @@ locate_columns <- function(data, data_type = c("concentration", "rate")) {
     validate_column_order(extracted_chambers)
   }
 
-  validate_required_columns(result, data_type)
   result$chambers <- stats::setNames(lapply(seq_along(
     extracted_chambers[[1]]
   ), function(i) {

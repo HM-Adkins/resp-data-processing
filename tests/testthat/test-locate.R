@@ -42,6 +42,14 @@ testthat::test_that("rate chamber order is checked before optional selection", {
   missing <- data[, names(data) != "CH1 R2"]
   testthat::expect_error(locate_columns(missing, "rate"),
                          "inconsistent chamber order")
+
+  for (field in c("MO2", "slope", "R2")) {
+    missing <- data[, !grepl(paste0(" ", field, "$"), names(data))]
+    testthat::expect_error(
+      locate_columns(missing, "rate"),
+      paste0("Missing required columns: ", tolower(field))
+    )
+  }
 })
 
 testthat::test_that("concentration columns map original positions by chamber", {
