@@ -11,7 +11,7 @@ extract_descriptive_data <- function(data, located) {
     "chamber", "chamber_notes", "www_g", "tww_g",
     "resp_vol_ml", "ch_vol_ml"
   )
-  columns <- unlist(located$names[fields], use.names = FALSE)
+  columns <- unlist(located$col_info$names[fields], use.names = FALSE)
 
   list(
     descriptive = data[, columns, drop = FALSE],
@@ -20,6 +20,10 @@ extract_descriptive_data <- function(data, located) {
 }
 
 #' Parse species and IDs from chamber notes
+#'
+#' @param notes Chamber notes containing species and ID.
+#' @param id_delimiter Separator between species and ID.
+#' @returns A list of `species` and `id` character vectors.
 parse_chamber_notes <- function(notes, id_delimiter) {
   parsed <- strsplit(as.character(notes), id_delimiter, fixed = TRUE)
   valid <- vapply(parsed, function(x) {
@@ -42,13 +46,13 @@ parse_chamber_notes <- function(notes, id_delimiter) {
 #' Format descriptive chamber data
 #'
 #' Parses chamber numbers, species and IDs; converts measurements to numeric;
-#' calculates weights in kilograms; and orders rows by measurement columns.
+#' calculates weights in kilograms; and orders rows by chamber.
 #'
 #' @param data Descriptive data frame from [extract_descriptive_data()].
-#' @param located Result of [locate_columns()] or [select_chamber_subset()].
+#' @param located Result of `locate$match_chamber_columns()`.
 #' @param experiment Experiment identifier.
 #' @param id_delimiter Separator between species and ID in chamber notes.
-#' @returns A formatted data frame with one row per retained chamber.
+#' @returns A formatted data frame with one row per selected chamber.
 #' @export
 format_descriptive_data <- function(data, located, experiment,
                                     id_delimiter = "-") {
@@ -78,17 +82,14 @@ format_descriptive_data <- function(data, located, experiment,
     values <- as.character(data[[field]])
     values[!is.na(values) & !nzchar(trimws(values))] <- NA_character_
     converted <- suppressWarnings(as.numeric(values))
-    if (any(!is.na(values) & !is.finite(converted))) {
-      stop("Invalid values in ", field, ".", call. = FALSE)
-    }
     data[[field]] <- converted
   }
 
   result <- data.frame(
     experiment = experiment,
     chamber = chamber,
-    species = notes$species,
-    id = notes$id,
+    species = species,
+    id = id,
     www_g = data$www_g,
     tww_g = data$tww_g,
     resp_vol_ml = data$resp_vol_ml,
@@ -110,21 +111,20 @@ format_descriptive_data <- function(data, located, experiment,
   result[positions, , drop = FALSE]
 }
 
-
 #' Format the input time series
 #'
 #' Parses the located date-time column in the specified time zone.
 #'
 #' @param data Time-series data frame, such as `time_series` from
 #'   [extract_descriptive_data()].
-#' @param located Result of [locate_columns()] or [select_chamber_subset()].
+#' @param located Result of `locate$match_chamber_columns()`.
 #' @param tz An Olson time-zone name, such as `"UTC"`.
 #' @param date_format Format of the input date-time strings, passed to
 #'   `as.POSIXct()`.
 #' @returns The input data frame with its date-time column parsed as POSIXct.
 #' @export
 format_time_series <- function(data, located, tz, date_format) {
-  column <- located$names$datetime
+  column <- located$col_info$names$datetime
   parsed <- suppressWarnings(as.POSIXct(
     as.character(data[[column]]),
     format = date_format,
@@ -144,7 +144,14 @@ format_time_series <- function(data, located, tz, date_format) {
 }
 
 #' Keep observations within the requested time window
-filter_time <- function(data, datetime_column, start_time, end_time, tz) {
+#'
+#' @param data Time-series data frame.
+#' @param datetime_column Name of the parsed date-time column.
+#' @param start_time,end_time Time boundaries as "YYYY-MM-DD HH:MM:SS" strings.
+#' @param tz Time zone for the boundaries.
+#' @returns Rows within the inclusive time window.
+filter_time <- function(data, datetime_column, start_time, end_time,
+                               tz) {
   start <- as.POSIXct(start_time, format = "%Y-%m-%d %H:%M:%S", tz = tz)
   end <- as.POSIXct(end_time, format = "%Y-%m-%d %H:%M:%S", tz = tz)
   if (start >= end) {
@@ -160,10 +167,16 @@ filter_time <- function(data, datetime_column, start_time, end_time, tz) {
 }
 
 #' Keep complete concentration phase loops
-filter_phase <- function(data, phase_column, datetime_column) {
+#'
+#' @param data Concentration data within the experimental window.
+#' @param phase_column Name of the phase column.
+#' @param datetime_column Name of the parsed date-time column.
+#' @returns A list with filtered `data` and the first F1 date-time as `origin`.
+filter_phase <- function(data, phase_column,
+                                                 datetime_column) {
   phases <- toupper(trimws(as.character(data[[phase_column]])))
   f1_rows <- which(!is.na(phases) & phases == "F1")
-  if (length(f1_rows) == 0L) {
+  if (length(f1_rows) == 0) {
     stop("No F1 phase found in the experiment window.", call. = FALSE)
   }
 
@@ -223,7 +236,7 @@ extract_experimental_data <- function(data, located, data_type, start_time,
 
   if (data_type == "concentration") {
     phase_col <- located$names$phase
-    phase_data <- filter_phase(
+    phase_data <- filter_complete_concentration_phases(
       experimental, phase_col, datetime_column
     )
     experimental <- phase_data$data
@@ -246,6 +259,10 @@ extract_experimental_data <- function(data, located, data_type, start_time,
 }
 
 #' Calculate mean ambient temperature for each row
+#'
+#' @param data Time-series data frame.
+#' @param temperature_columns Names of ambient temperature columns.
+#' @returns A numeric vector of row-wise mean temperatures. 
 average_ambient_temperature <- function(data, temperature_columns) {
   if (is.null(temperature_columns) || length(temperature_columns) == 0L) {
     return(rep(NA_real_, nrow(data)))
@@ -262,6 +279,14 @@ average_ambient_temperature <- function(data, temperature_columns) {
 }
 
 #' Build one chamber data frame
+#'
+#' @param data Experimental time-series data frame.
+#' @param descriptive_row One row of formatted chamber metadata.
+#' @param located Result of [locate_columns()] or [select_chamber_subset()].
+#' @param chamber Measurement-column positions for one chamber.
+#' @param avg_temp Numeric vector of mean temperatures, one per data row.
+#' @param data_type Either "concentration" or "rate".
+#' @returns A data frame containing the chamber's metadata and measurements.
 build_chamber_data_frame <- function(data, descriptive_row, located, chamber,
                                      avg_temp, data_type) {
   fields <- if (data_type == "concentration") "o2" else c("mo2", "slope", "r2")
@@ -309,7 +334,7 @@ build_chamber_data_frame <- function(data, descriptive_row, located, chamber,
 #' Build a chamber list
 #'
 #' Combines each chamber's metadata and matched measurements with experimental
-#' timing and mean ambient temperature. Control MO2 is retained per chamber.
+#' timing and mean ambient temperature.
 #'
 #' @param data Data returned by [extract_experimental_data()].
 #' @param descriptive_data Data returned by [format_descriptive_data()] with
@@ -326,13 +351,13 @@ build_chamber_list <- function(data, descriptive_data, located, data_type) {
   } else {
     c("mo2", "slope", "r2")
   }
+
   if (is.null(located$chambers) || any(!vapply(located$chambers, function(chamber) {
     all(fields %in% names(chamber))
   }, logical(1)))) {
     stop("Located columns do not match data_type.", call. = FALSE)
   }
 
-  chamber_numbers <- as.integer(names(located$chambers))
   avg_temp <- average_ambient_temperature(
     data, located$names$temp
   )
@@ -348,6 +373,6 @@ build_chamber_list <- function(data, descriptive_data, located, data_type) {
     )
   })
 
-  names(chambers) <- paste0("CH", chamber_numbers)
+  names(chambers) <- paste0("CH", as.integer(names(located$chambers)))
   chambers
 }
