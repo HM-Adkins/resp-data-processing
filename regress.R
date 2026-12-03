@@ -1,26 +1,14 @@
-#' Prepare regression points
+#' Filter measurement phases
 #'
-#' Collects M-phase oxygen measurements from the chamber list. Optionally
-#' averages consecutive observations into bins within each chamber and phase.
-#' Incomplete bins and observations with missing or non-finite values are
-#' excluded with a warning.
+#' Collects M-phase oxygen measurements from the chamber list. Phase labels
+#' are normalized; invalid observations are retained for loss reporting.
 #'
 #' @param chambers A list of concentration data frames from
 #'   `extract$build_chamber_list()`.
-#' @param bin_size Numeric (positive whole number) of observations per bin, or
-#'   `NULL` for unbinned data.
-#' @returns A data frame of regression points by chamber and phase. Returns an
-#'   error if `bin_size` is invalid, if O2 or time columns are not numeric, or
-#'   if no measurement phases are found.
+#' @returns A data frame of measurement-phase observations. Returns an error
+#'   if O2 or time columns are not numeric, or if no measurement phases exist.
 #' @export
-prepare_regression_points <- function(chambers, bin_size = NULL) {
-  if (!is.null(bin_size) &&
-      (length(bin_size) != 1 || !is.numeric(bin_size) ||
-       is.na(bin_size) || !is.finite(bin_size) ||
-       bin_size < 1 || bin_size != floor(bin_size))) {
-    stop("bin_size must be NULL or a positive whole number.", call. = FALSE)
-  }
-
+filter_measure_phases <- function(chambers) {
   points <- dplyr::bind_rows(lapply(chambers, function(chamber_data) {
     if (!all(vapply(
       chamber_data[c("o2", "time_sec", "time_hour")],
@@ -43,7 +31,15 @@ prepare_regression_points <- function(chambers, bin_size = NULL) {
   if (nrow(points) == 0) {
     stop("No measurement phases found.", call. = FALSE)
   }
+  points
+}
 
+#' Report observations excluded from regression
+#'
+#' @param points A data frame returned by [filter_measure_phases()].
+#' @param bin_size Numeric (positive whole number), or `NULL` for unbinned data.
+#' @returns Invisibly returns `NULL`; warns when observations are excluded.
+warn_regression_losses <- function(points, bin_size) {
   losses <- points |>
     dplyr::group_by(.data$chamber, .data$phase) |>
     dplyr::summarise(
@@ -73,27 +69,55 @@ prepare_regression_points <- function(chambers, bin_size = NULL) {
     )
   }
 
-  points <- points |>
+  invisible(NULL)
+}
+
+#' Filter valid regression observations
+#'
+#' @param points A data frame returned by [filter_measure_phases()].
+#' @returns A data frame of finite observations ordered by chamber, phase, and
+#'   time.
+filter_valid_regression_points <- function(points) {
+  points |>
     dplyr::filter(
       is.finite(.data$o2),
       is.finite(.data$time_sec),
       is.finite(.data$time_hour)
     ) |>
     dplyr::arrange(.data$chamber, .data$phase, .data$time_sec)
+}
 
-  if (!is.null(bin_size)) {
-    points <- bin_regression_points(points, bin_size)
+#' Validate a regression bin size
+#'
+#' @param bin_size Numeric (positive whole number), or `NULL` for unbinned data.
+#' @returns Invisibly returns `NULL` or errors if `bin_size` is invalid.
+validate_bin_size <- function(bin_size) {
+  if (!is.null(bin_size) &&
+      (length(bin_size) != 1 || !is.numeric(bin_size) ||
+       is.na(bin_size) || !is.finite(bin_size) ||
+       bin_size < 1 || bin_size != floor(bin_size))) {
+    stop("bin_size must be NULL or a positive whole number.", call. = FALSE)
   }
-
-  points
+  invisible(NULL)
 }
 
 #' Average complete bins of regression points
 #'
-#' @param points A data frame of valid, time-ordered measurement points.
+#' Excludes invalid observations, orders points by time, and averages complete
+#' bins within each chamber and phase. Excluded observations are reported.
+#'
+#' @param points A data frame returned by [filter_measure_phases()].
 #' @param bin_size Numeric (positive whole number) of observations per bin.
-#' @returns A data frame of averaged points for complete bins.
+#' @returns A data frame of averaged points for complete bins. Returns an error
+#'   if `bin_size` is invalid or `NULL`.
+#' @export
 bin_regression_points <- function(points, bin_size) {
+  validate_bin_size(bin_size)
+  if (is.null(bin_size)) {
+    stop("bin_size must be a positive whole number.", call. = FALSE)
+  }
+  warn_regression_losses(points, bin_size)
+  points <- filter_valid_regression_points(points)
   points |>
     dplyr::group_by(.data$chamber, .data$phase) |>
     dplyr::mutate(bin = (dplyr::row_number() - 1) %/% bin_size + 1) |>
@@ -140,7 +164,8 @@ fit_regression <- function(o2, time_hour) {
 #' without usable points are retained with `n_points = 0` and missing
 #' statistics.
 #'
-#' @param points A data frame returned by [prepare_regression_points()].
+#' @param points A data frame of valid, ordered regression points, optionally
+#'   averaged by [bin_regression_points()].
 #' @param chambers A list of concentration data frames used to prepare `points`.
 #' @returns A data frame of chamber-phase regression statistics.
 #' @export
@@ -298,11 +323,19 @@ build_regression_chamber_list <- function(measure_stats, metadata) {
 #'   `NULL` for unbinned data.
 #' @returns A list containing `regression_points`, `measure_stats`,
 #'   `chamber_list`, and `bin_size`. Returns an error under the same conditions
-#'   as [prepare_regression_points()], [add_mo2()], and
-#'   [build_regression_chamber_list()].
+#'   as [filter_measure_phases()], [bin_regression_points()], and [add_mo2()].
+#'   Invalid observations and observations in incomplete bins are excluded
+#'   with a warning.
 #' @export
 process_regressions <- function(chambers, metadata, bin_size = NULL) {
-  points <- prepare_regression_points(chambers, bin_size)
+  validate_bin_size(bin_size)
+  points <- filter_measure_phases(chambers)
+  if (is.null(bin_size)) {
+    warn_regression_losses(points, NULL)
+    points <- filter_valid_regression_points(points)
+  } else {
+    points <- bin_regression_points(points, bin_size)
+  }
   stats <- summarise_regression_points(points, chambers)
   stats <- add_mo2(stats, metadata)
 

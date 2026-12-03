@@ -1,6 +1,6 @@
 box::use(
   ../../pipeline[prepare_data],
-  ../../regress[prepare_regression_points, process_regressions,
+  ../../regress[filter_measure_phases, bin_regression_points, process_regressions,
                 compare_regressions]
 )
 
@@ -63,10 +63,36 @@ testthat::test_that("binning reports losses and retains empty phases", {
   ], 0L)
   testthat::expect_true(is.na(result$chamber_list$CH2$slope))
 
-  testthat::expect_error(prepare_regression_points(input$chambers, 1.5),
+  testthat::expect_error(process_regressions(input$chambers, input$metadata, 1.5),
                          "bin_size")
   testthat::expect_error(compare_regressions(input$chambers, input$metadata,
                                             c(2, 2)), "bin_sizes")
+})
+
+testthat::test_that("measurement filtering and binning are separate steps", {
+  input <- make_regression_input()
+  input$chambers$CH1$phase[2] <- " m1 "
+  input$chambers$CH1$o2[2] <- NA_real_
+  points <- filter_measure_phases(input$chambers)
+
+  testthat::expect_equal(nrow(points), 600L)
+  testthat::expect_true(all(points$phase == "M1"))
+  testthat::expect_equal(sum(is.na(points$o2)), 1L)
+
+  valid <- data.frame(
+    chamber = c(1, 1, 1, 1, 2, 2),
+    phase = rep("M1", 6),
+    time_sec = c(3, 1, 2, 4, 2, 1),
+    time_hour = c(3, 1, 2, 4, 2, 1) / 3600,
+    o2 = c(4, 8, 6, NA, 8, 10)
+  )
+  testthat::expect_warning(binned <- bin_regression_points(valid, 2),
+                           "1 invalid observation\\(s\\), 1 observation")
+  testthat::expect_equal(binned$o2, c(7, 9))
+  testthat::expect_equal(binned$time_sec, c(1.5, 1.5))
+  testthat::expect_equal(binned$chamber, c(1, 2))
+  testthat::expect_error(bin_regression_points(valid, NULL), "bin_size")
+  testthat::expect_error(bin_regression_points(valid, 1.5), "bin_size")
 })
 
 testthat::test_that("comparison runs unbinned and binned regressions", {
