@@ -144,8 +144,7 @@ format_time_series <- function(data, located, tz, date_format) {
 }
 
 #' Keep observations within the requested time window
-filter_time_window <- function(data, datetime_column, start_time, end_time,
-                               tz) {
+filter_time <- function(data, datetime_column, start_time, end_time, tz) {
   start <- as.POSIXct(start_time, format = "%Y-%m-%d %H:%M:%S", tz = tz)
   end <- as.POSIXct(end_time, format = "%Y-%m-%d %H:%M:%S", tz = tz)
   if (start >= end) {
@@ -161,8 +160,7 @@ filter_time_window <- function(data, datetime_column, start_time, end_time,
 }
 
 #' Keep complete concentration phase loops
-filter_complete_concentration_phases <- function(data, phase_column,
-                                                 datetime_column) {
+filter_phase <- function(data, phase_column, datetime_column) {
   phases <- toupper(trimws(as.character(data[[phase_column]])))
   f1_rows <- which(!is.na(phases) & phases == "F1")
   if (length(f1_rows) == 0L) {
@@ -229,13 +227,13 @@ extract_experimental_data <- function(data, located, data_type, start_time,
                                       end_time, tz) {
   data_type <- match.arg(data_type, c("concentration", "rate"))
   datetime_column <- located$names$datetime
-  experimental <- filter_time_window(
+  experimental <- filter_time(
     data, datetime_column, start_time, end_time, tz
   )
 
   if (data_type == "concentration") {
     phase_col <- located$names$phase
-    phase_data <- filter_complete_concentration_phases(
+    phase_data <- filter_phase(
       experimental, phase_col, datetime_column
     )
     experimental <- phase_data$data
