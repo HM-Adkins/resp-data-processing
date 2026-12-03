@@ -1,8 +1,45 @@
 #!/usr/bin/env Rscript
 
 box::use(
-  ./locate[...],
-  ./extract[...]
+  . / locate[...],
+  . / extract[...],
+  . / regress[...]
+)
+
+data_type <- "concentration"
+chamber_numbers <- c(1:8)
+experiment <- "18"
+start_time <- "2023-07-26 09:00:00"
+end_time <- "2023-07-26 16:30:00"
+tz <- "America/Chicago"
+
+located <- locate_columns(data, data_type)
+located
+
+located <- select_chamber_subset(located, chamber_numbers)
+located
+
+extracted <- extract_data(data, located)
+str(extracted)
+
+metadata <- format_metadata(
+  extracted$metadata, located, experiment,
+  id_delimiter = "-"
+)
+str(metadata)
+
+time_series <- format_time_series(
+  extracted$time_series, located, tz,
+  date_format = "%m/%d/%Y/%I:%M:%S %p"
+)
+str(time_series)
+
+experimental <- extract_experimental_data(
+  time_series, located, data_type, start_time, end_time, tz
+)
+
+chambers <- build_chamber_list(
+  experimental, metadata, located, data_type
 )
 
 #' Prepare rate or concentration data for analysis
@@ -16,7 +53,7 @@ box::use(
 #' @param date_format Format of input date-time strings.
 #' @param chamber_numbers Optional chamber numbers; `NULL` selects all.
 #' @param id_delimiter Separator between species and ID in chamber notes.
-#' @returns A list containing located columns, descriptive data, experimental
+#' @returns A list containing located columns, metadata data, experimental
 #'   observations, and chamber data frames.
 #' @export
 prepare_data <- function(data, data_type, experiment, start_time, end_time,
@@ -27,23 +64,23 @@ prepare_data <- function(data, data_type, experiment, start_time, end_time,
     located <- select_chamber_subset(located, chamber_numbers)
   }
 
-  extracted <- extract_descriptive_data(data, located)
-  descriptive <- format_descriptive_data(
-    extracted$descriptive, located, experiment, id_delimiter
+  extracted <- extract_data(data, located)
+  metadata <- format_metadata(
+    extracted$metadata, located, experiment, id_delimiter
   )
-  formatted <- format_time_series(
+  time_series <- format_time_series(
     extracted$time_series, located, tz, date_format
   )
   experimental <- extract_experimental_data(
-    formatted, located, data_type, start_time, end_time, tz
+    time_series, located, data_type, start_time, end_time, tz
   )
   chambers <- build_chamber_list(
-    experimental, descriptive, located, data_type
+    experimental, metadata, located, data_type
   )
 
   list(
     located = located,
-    descriptive = descriptive,
+    metadata = metadata,
     experimental = experimental,
     chambers = chambers
   )

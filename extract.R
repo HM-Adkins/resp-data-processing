@@ -73,9 +73,13 @@ format_metadata <- function(data, located, experiment,
   }
 
   chamber_text <- as.character(data$chamber)
-  chamber <- suppressWarnings(as.integer(
-    regmatches(chamber_text, regexpr("[0-9]+", chamber_text))
-  ))
+  matches <- regexpr("[0-9]+", chamber_text)
+
+  if (anyNA(chamber_text) || any(matches == -1L)) {
+    stop("Each metadata row must identify a chamber.", call. = FALSE)
+  }
+
+  chamber <- suppressWarnings(as.integer(regmatches(chamber_text, matches)))
   if (anyNA(chamber) || anyDuplicated(chamber)) {
     stop("Metadata must identify each chamber exactly once.", call. = FALSE)
   }
@@ -124,7 +128,7 @@ format_metadata <- function(data, located, experiment,
 #' Parses the located date-time column in the specified time zone.
 #'
 #' @param data Time-series data frame, such as `time_series` from
-#'   [extract_metadata_data()].
+#'   [extract_data()].
 #' @param located List returned by [locate_columns()] or
 #'   [select_chamber_subset()].
 #' @param tz Character string naming an Olson time-zone, such as `"UTC"`.
@@ -353,7 +357,7 @@ build_chamber_data_frame <- function(data, metadata_row, located, chamber,
 #' timing and mean ambient temperature.
 #'
 #' @param data Data frame returned by [extract_experimental_data()].
-#' @param descriptive_data Data frame returned by [format_metadata()]
+#' @param metadata Data frame returned by [format_metadata()]
 #'   with the same `located` value.
 #' @param located List returned by [locate_columns()] or
 #'   [select_chamber_subset()].
@@ -361,7 +365,7 @@ build_chamber_data_frame <- function(data, metadata_row, located, chamber,
 #'   the value used by [locate_columns()].
 #' @returns A named list of chamber data frames in measurement-column order.
 #' @export
-build_chamber_list <- function(data, metadata_data, located, data_type) {
+build_chamber_list <- function(data, metadata, located, data_type) {
   data_type <- match.arg(data_type, c("concentration", "rate"))
   fields <- if (data_type == "concentration") {
     "o2"
