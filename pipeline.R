@@ -15,7 +15,7 @@ located <- select_chamber_subset(
   chamber_numbers = 1:8
 )
 
-extracted <- extract_data(data, located)
+extracted <- extract_descriptive_data(data, located)
 
 descriptive <- format_descriptive_data(
   extracted$descriptive, located, experiment = 18

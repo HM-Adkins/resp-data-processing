@@ -1,14 +1,12 @@
-#' Extract descriptive and time-series data frames
+#' Extract descriptive and time-series data
 #'
 #' Separates descriptive columns from the remaining input columns.
 #'
 #' @param data Original input data frame used by [locate_columns()].
-#' @param located Result of [locate_columns()] or [select_chamber_subset()],
-#'   using the same data type as the subsequent extraction steps.
-#' @returns A list with `descriptive` and `time_series` data frames. The
-#'   descriptive columns are removed from `time_series`.
+#' @param located Result of [locate_columns()] or [select_chamber_subset()].
+#' @returns A list with `descriptive` and `time_series` data frames.
 #' @export
-extract_data <- function(data, located) {
+extract_descriptive_data <- function(data, located) {
   fields <- c(
     "chamber", "chamber_notes", "www_g", "tww_g",
     "resp_vol_ml", "ch_vol_ml"
@@ -41,26 +39,12 @@ parse_chamber_notes <- function(notes, id_delimiter) {
   )
 }
 
-#' Convert descriptive measurement fields to numeric
-convert_descriptive_numeric_fields <- function(data) {
-  fields <- c("www_g", "tww_g", "resp_vol_ml", "ch_vol_ml")
-  for (field in fields) {
-    values <- as.character(data[[field]])
-    values[!is.na(values) & !nzchar(trimws(values))] <- NA_character_
-    converted <- suppressWarnings(as.numeric(values))
-    if (any(!is.na(values) & !is.finite(converted))) {
-      stop("Invalid values in ", field, ".", call. = FALSE)
-    }
-    data[[field]] <- converted
-  }
-  data
-}
-
 #' Format descriptive chamber data
 #'
-#' Formats chamber metadata in the located measurement-column order.
+#' Parses chamber numbers, species and IDs; converts measurements to numeric;
+#' calculates weights in kilograms; and orders rows by measurement columns.
 #'
-#' @param data Descriptive data frame from [extract_data()].
+#' @param data Descriptive data frame from [extract_descriptive_data()].
 #' @param located Result of [locate_columns()] or [select_chamber_subset()].
 #' @param experiment Experiment identifier.
 #' @param id_delimiter Separator between species and ID in chamber notes.
@@ -88,7 +72,17 @@ format_descriptive_data <- function(data, located, experiment,
   }
 
   notes <- parse_chamber_notes(data$chamber_notes, id_delimiter)
-  data <- convert_descriptive_numeric_fields(data)
+
+  numeric_fields <- c("www_g", "tww_g", "resp_vol_ml", "ch_vol_ml")
+  for (field in numeric_fields) {
+    values <- as.character(data[[field]])
+    values[!is.na(values) & !nzchar(trimws(values))] <- NA_character_
+    converted <- suppressWarnings(as.numeric(values))
+    if (any(!is.na(values) & !is.finite(converted))) {
+      stop("Invalid values in ", field, ".", call. = FALSE)
+    }
+    data[[field]] <- converted
+  }
 
   result <- data.frame(
     experiment = experiment,
@@ -122,7 +116,7 @@ format_descriptive_data <- function(data, located, experiment,
 #' Parses the located date-time column in the specified time zone.
 #'
 #' @param data Time-series data frame, such as `time_series` from
-#'   [extract_data()].
+#'   [extract_descriptive_data()].
 #' @param located Result of [locate_columns()] or [select_chamber_subset()].
 #' @param tz An Olson time-zone name, such as `"UTC"`.
 #' @param date_format Format of the input date-time strings, passed to

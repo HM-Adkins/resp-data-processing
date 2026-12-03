@@ -24,7 +24,7 @@ testthat::test_that("extraction accepts all chambers or a subset in input order"
 
   testthat::expect_identical(names(subset$chambers), c("3", "1"))
   for (located in list(col_info, subset)) {
-    parts <- extract_data(data, located)
+    parts <- extract_descriptive_data(data, located)
     testthat::expect_identical(parts$descriptive$`Chamber notes`,
                                data$`Chamber notes`)
     desc <- format_descriptive_data(parts$descriptive, located, experiment = 1)
@@ -62,7 +62,7 @@ testthat::test_that("rate measurements use the located chamber mapping", {
     `CH2 R2` = c(.7, .6), `CH1 R2` = c(.9, .8), check.names = FALSE
   )
   col_info <- locate_columns(data, "rate")
-  parts <- extract_data(data, col_info)
+  parts <- extract_descriptive_data(data, col_info)
   desc <- format_descriptive_data(parts$descriptive, col_info, experiment = 1)
   experimental <- extract_experimental_data(
     parts$time_series, col_info, "rate", "2023-07-26 09:00:00",
@@ -99,6 +99,33 @@ testthat::test_that("rate measurements use the located chamber mapping", {
   )
 })
 
+testthat::test_that("metadata numeric conversion handles blanks and rejects invalid values", {
+  data <- data.frame(
+    Chamber = c("CH1", "CH2"),
+    `Chamber notes` = c("Fish-A-1", "Control-Control"),
+    www = c("100", " "), tww = c("80", NA),
+    `Resp vol` = c("250", ""), `Chamber vol` = c("500", "500"),
+    DateTime = c("2023-07-26 09:00:00", "2023-07-26 09:00:01"),
+    Phase = c("F1", "M1"),
+    `CH2 O2 mgO2` = c(2, 3), `CH1 O2 mgO2` = c(1, 2),
+    check.names = FALSE
+  )
+  located <- locate_columns(data, "concentration")
+  descriptive <- extract_descriptive_data(data, located)$descriptive
+  formatted <- format_descriptive_data(descriptive, located, experiment = 1)
+  testthat::expect_identical(formatted$species, c("Control", "Fish"))
+  testthat::expect_identical(formatted$id, c("Control", "A-1"))
+  testthat::expect_equal(formatted$www_kg, c(NA_real_, 0.1))
+  testthat::expect_equal(formatted$resp_vol_ml, c(NA_real_, 250))
+
+  descriptive$www[1] <- "bad"
+  testthat::expect_error(format_descriptive_data(descriptive, located, 1),
+                         "Invalid values in www_g")
+  descriptive$www[1] <- "Inf"
+  testthat::expect_error(format_descriptive_data(descriptive, located, 1),
+                         "Invalid values in www_g")
+})
+
 testthat::test_that("concentration window accepts either locator result", {
   start <- as.POSIXct("2023-07-26 09:00:00", tz = "UTC")
   data <- data.frame(
@@ -116,7 +143,7 @@ testthat::test_that("concentration window accepts either locator result", {
   col_info <- locate_columns(data, "concentration")
   subset <- select_chamber_subset(col_info, 1)
   outputs <- lapply(list(col_info, subset), function(located) {
-    series <- extract_data(data, located)$time_series
+    series <- extract_descriptive_data(data, located)$time_series
     extract_experimental_data(series, located, "concentration",
                               "2023-07-26 09:00:00",
                               "2023-07-26 09:05:01", "UTC")
