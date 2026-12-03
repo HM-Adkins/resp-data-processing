@@ -140,32 +140,21 @@ validate_column_order <- function(extracted_chambers) {
 #' measurement columns retain their original order.
 #'
 #' @param col_info A list returned by [locate_columns()].
-#' @param data_type Either `"concentration"` or `"rate"`. `"concentration"`
-#'   for oxygen concentration observations or `"rate"` for respiration rate
-#'   data. Determines which columns are required.
 #' @param chamber_numbers Chamber numbers to include.
 #' @returns The input list with `chambers` restricted to the selected
 #'   chambers. `idx` and `names` still describe the original input data.
 #' @export
-select_chamber_subset <- function(col_info, data_type, chamber_numbers) {
-  data_type <- match.arg(data_type, c("concentration", "rate"))
-  fields <- switch(
-    data_type,
-    concentration = "o2",
-    rate = c("mo2", "slope", "r2")
-  )
-
+select_chamber_subset <- function(col_info, chamber_numbers) {
   chambers <- col_info$chambers
-  if (is.null(chambers) || any(!vapply(chambers, function(chamber) {
-    all(fields %in% names(chamber))
-  }, logical(1)))) {
-    stop("Located columns do not match data_type.", call. = FALSE)
-  }
   missing <- setdiff(as.character(chamber_numbers), names(chambers))
-  if (length(missing) > 0L) {
-    stop("Missing measurement columns for chambers: ",
-         paste(missing, collapse = ", "), call. = FALSE)
+  if (length(missing) > 0) {
+    stop(
+      "Missing columns for chambers: ",
+      paste(missing, collapse = ", "),
+      call. = FALSE
+    )
   }
+
   col_info$chambers <- chambers[
     names(chambers) %in% as.character(chamber_numbers)
   ]

@@ -12,7 +12,6 @@ col_info <- locate_columns(data, data_type = "concentration")
 
 located <- select_chamber_subset(
   col_info,
-  data_type = "concentration",
   chamber_numbers = 1:8
 )
 

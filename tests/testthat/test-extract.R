@@ -20,7 +20,7 @@ testthat::test_that("extraction accepts all chambers or a subset in input order"
     `CH2 O2 mgO2` = c(2, 3, 4), check.names = FALSE
   )
   col_info <- locate_columns(data, "concentration")
-  subset <- select_chamber_subset(col_info, "concentration", c(1, 3))
+  subset <- select_chamber_subset(col_info, c(1, 3))
 
   testthat::expect_identical(names(subset$chambers), c("3", "1"))
   for (located in list(col_info, subset)) {
@@ -80,7 +80,7 @@ testthat::test_that("rate measurements use the located chamber mapping", {
   testthat::expect_equal(chambers$CH1$raw_mo2_ch, c(1, 1.1))
   testthat::expect_equal(chambers$CH1$time_sec, c(0, 1))
 
-  selected <- select_chamber_subset(col_info, "rate", c(1, 2))
+  selected <- select_chamber_subset(col_info, c(1, 2))
   selected_chambers <- build_chamber_list(
     experimental, desc, selected, "rate"
   )
@@ -88,7 +88,7 @@ testthat::test_that("rate measurements use the located chamber mapping", {
   testthat::expect_equal(selected_chambers$CH2$slope, c(-3, -4))
   testthat::expect_equal(selected_chambers$CH1$r2, c(.9, .8))
 
-  selected <- select_chamber_subset(col_info, "rate", 1)
+  selected <- select_chamber_subset(col_info, 1)
   one <- build_chamber_list(experimental, desc, selected, "rate")
   testthat::expect_identical(names(one), "CH1")
   testthat::expect_equal(one$CH1$raw_mo2_ch, c(1, 1.1))
@@ -113,7 +113,7 @@ testthat::test_that("concentration window accepts either locator result", {
   col_info <- list(names = list(datetime = "DateTime", phase = "Phase"),
                    chambers = list("1" = list(o2 = 3L),
                                    "2" = list(o2 = 4L)))
-  subset <- select_chamber_subset(col_info, "concentration", 1)
+  subset <- select_chamber_subset(col_info, 1)
   outputs <- lapply(list(col_info, subset), function(located) {
     extract_experimental_data(data, located, "concentration",
                               "2023-07-26 09:00:00",
