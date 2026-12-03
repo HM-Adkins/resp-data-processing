@@ -106,40 +106,50 @@ bin_regression_points <- function(points, bin_size) {
 }
 
 
+#' Mean of finite values
+#'
+#' @param x Numeric vector.
+#' @returns Numeric scalar; `NA_real_` when no value is finite.
+finite_mean <- function(x) {
+  x <- x[is.finite(x)]
+  if (length(x) == 0) NA_real_ else mean(x)
+}
+
+#' Fit oxygen against time
+#'
+#' @param o2 Numeric vector of oxygen values.
+#' @param time_hour Numeric vector of times in hours.
+#' @returns A list with `r2` and `slope_per_hr`; both are `NA_real_` unless
+#'   there are at least three points and two distinct times.
+fit_regression <- function(o2, time_hour) {
+  if (length(o2) < 3 || dplyr::n_distinct(time_hour) < 2) {
+    return(list(r2 = NA_real_, slope_per_hr = NA_real_))
+  }
+  fit <- stats::lm(o2 ~ time_hour)
+  list(
+    r2 = summary(fit)$r.squared,
+    slope_per_hr = stats::coef(fit)[[2]]
+  )
+}
+
 #' Summarise regression points
 #'
 #' Calculates regression statistics for each chamber and M phase. Phases
 #' without usable points are retained with `n_points = 0` and missing
-#' statistics. At least three points and two distinct times are required
-#' for a regression.
+#' statistics.
 #'
 #' @param points Data frame returned by [prepare_regression_points()].
 #' @param chambers List of concentration data frames used to prepare `points`.
 #' @returns A data frame of chamber-phase regression statistics.
 #' @export
 summarise_regression_points <- function(points, chambers) {
-  phase_times <- dplyr::bind_rows(lapply(chambers, function(chamber_data) {
-    dplyr::transmute(
-      chamber_data,
-      chamber = .data$chamber,
-      phase = toupper(trimws(as.character(.data$phase))),
-      time_hour = .data$time_hour,
-      avg_temp = .data$avg_temp
-    )
-  })) |>
+  phase_means <- dplyr::bind_rows(chambers) |>
+    dplyr::mutate(phase = toupper(trimws(as.character(.data$phase)))) |>
     dplyr::filter(grepl("^M[0-9]+$", .data$phase)) |>
     dplyr::group_by(.data$chamber, .data$phase) |>
     dplyr::summarise(
-      time = if (any(is.finite(.data$time_hour))) {
-        mean(.data$time_hour[is.finite(.data$time_hour)])
-      } else {
-        NA_real_
-      },
-      avg_temp = if (any(is.finite(.data$avg_temp))) {
-        mean(.data$avg_temp[is.finite(.data$avg_temp)])
-      } else {
-        NA_real_
-      },
+      time = finite_mean(.data$time_hour),
+      avg_temp = finite_mean(.data$avg_temp),
       .groups = "drop"
     )
 
@@ -151,32 +161,26 @@ summarise_regression_points <- function(points, chambers) {
       end_time_sec = dplyr::last(.data$time_sec),
       start_time_hr = dplyr::first(.data$time_hour),
       end_time_hr = dplyr::last(.data$time_hour),
-      r2 = if (dplyr::n() >= 3 && dplyr::n_distinct(.data$time_hour) >= 2) {
-        summary(stats::lm(o2 ~ time_hour))$r.squared
-      } else {
-        NA_real_
-      },
-      slope_per_hr = if (
-        dplyr::n() >= 3 && dplyr::n_distinct(.data$time_hour) >= 2
-      ) {
-        stats::coef(stats::lm(o2 ~ time_hour))[[2]]
-      } else {
-        NA_real_
-      },
+      fit = list(fit_regression(.data$o2, .data$time_hour)),
       mean_o2 = mean(.data$o2),
       first_o2 = dplyr::first(.data$o2),
       last_o2 = dplyr::last(.data$o2),
       .groups = "drop"
+    ) |>
+    dplyr::mutate(
+      r2 = vapply(.data$fit, `[[`, numeric(1), "r2"),
+      slope_per_hr = vapply(.data$fit, `[[`, numeric(1), "slope_per_hr"),
+      fit = NULL
     )
 
-  phase_times |>
+  phase_means |>
     dplyr::left_join(stats, by = c("chamber", "phase")) |>
     dplyr::mutate(
       n_points = dplyr::coalesce(.data$n_points, 0L),
       loop = as.integer(sub("^M", "", .data$phase))
     ) |>
     dplyr::arrange(.data$loop, .data$chamber) |>
-    dplyr::select(-.data$loop)
+    dplyr::select(-"loop")
 }
 
 
