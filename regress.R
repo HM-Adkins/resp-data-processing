@@ -313,7 +313,7 @@ build_regression_chamber_list <- function(measure_stats, metadata) {
 #'   `NULL` for unbinned data.
 #' @returns A list containing `regression_points`, `measure_stats`,
 #'   `chamber_list`, and `bin_size`. Returns an error under the same conditions
-#'   as [filter_measure_phases()], [bin_regression_points()], and [add_mo2()].
+#'   as [filter_measure_phases()], [bin_measures()], and [add_mo2()].
 #'   Invalid observations and observations in incomplete bins are excluded
 #'   with a warning.
 #' @export

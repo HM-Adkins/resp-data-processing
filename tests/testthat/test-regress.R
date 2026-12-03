@@ -1,6 +1,6 @@
 box::use(
   ../../pipeline[prepare_data],
-  ../../regress[filter_measure_phases, bin_regression_points, process_regressions,
+  ../../regress[filter_measure_phases, bin_measures, process_regressions,
                 compare_regressions]
 )
 
@@ -86,13 +86,13 @@ testthat::test_that("measurement filtering and binning are separate steps", {
     time_hour = c(3, 1, 2, 4, 2, 1) / 3600,
     o2 = c(4, 8, 6, NA, 8, 10)
   )
-  testthat::expect_warning(binned <- bin_regression_points(valid, 2),
+  testthat::expect_warning(binned <- bin_measures(valid, 2),
                            "1 invalid observation\\(s\\), 1 observation")
   testthat::expect_equal(binned$o2, c(7, 9))
   testthat::expect_equal(binned$time_sec, c(1.5, 1.5))
   testthat::expect_equal(binned$chamber, c(1, 2))
-  testthat::expect_error(bin_regression_points(valid, NULL), "bin_size")
-  testthat::expect_error(bin_regression_points(valid, 1.5), "bin_size")
+  testthat::expect_error(bin_measures(valid, NULL), "bin_size")
+  testthat::expect_error(bin_measures(valid, 1.5), "bin_size")
 })
 
 testthat::test_that("comparison runs unbinned and binned regressions", {
