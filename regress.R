@@ -5,11 +5,13 @@
 #' Incomplete bins and observations with missing or non-finite values are
 #' excluded with a warning.
 #'
-#' @param chambers List of concentration data frames from
+#' @param chambers A list of concentration data frames from
 #'   `extract$build_chamber_list()`.
-#' @param bin_size Positive whole number of observations per bin, or `NULL`
-#'   for unbinned data.
-#' @returns A data frame of regression points by chamber and phase.
+#' @param bin_size Numeric (positive whole number) of observations per bin, or
+#'   `NULL` for unbinned data.
+#' @returns A data frame of regression points by chamber and phase. Returns an
+#'   error if `bin_size` is invalid, if O2 or time columns are not numeric, or
+#'   if no measurement phases are found.
 #' @export
 prepare_regression_points <- function(chambers, bin_size = NULL) {
   if (!is.null(bin_size) &&
@@ -88,8 +90,8 @@ prepare_regression_points <- function(chambers, bin_size = NULL) {
 
 #' Average complete bins of regression points
 #'
-#' @param points Data frame of valid, time-ordered measurement points.
-#' @param bin_size Positive whole number of observations per bin.
+#' @param points A data frame of valid, time-ordered measurement points.
+#' @param bin_size Numeric (positive whole number) of observations per bin.
 #' @returns A data frame of averaged points for complete bins.
 bin_regression_points <- function(points, bin_size) {
   points |>
@@ -138,8 +140,8 @@ fit_regression <- function(o2, time_hour) {
 #' without usable points are retained with `n_points = 0` and missing
 #' statistics.
 #'
-#' @param points Data frame returned by [prepare_regression_points()].
-#' @param chambers List of concentration data frames used to prepare `points`.
+#' @param points A data frame returned by [prepare_regression_points()].
+#' @param chambers A list of concentration data frames used to prepare `points`.
 #' @returns A data frame of chamber-phase regression statistics.
 #' @export
 summarise_regression_points <- function(points, chambers) {
@@ -191,10 +193,14 @@ summarise_regression_points <- function(points, chambers) {
 #' use chamber volume and retain a per-chamber rate. The measurements needed
 #' for each chamber must be present and positive.
 #'
-#' @param measure_stats Data frame returned by [summarise_regression_points()].
-#' @param metadata Data frame returned by `extract$format_metadata()` for the
+#' @param measure_stats A data frame returned by
+#'   [summarise_regression_points()].
+#' @param metadata A data frame returned by `extract$format_metadata()` for the
 #'   same chambers.
 #' @returns Regression statistics with `phase`, `loop`, and MO2 columns.
+#'   Returns an error if a chamber has missing or invalid weight or volume
+#'   metadata, or if metadata is missing for a chamber or has duplicate
+#'   chambers.
 #' @export
 add_mo2 <- function(measure_stats, metadata) {
   if (anyDuplicated(metadata$chamber)) {
@@ -249,8 +255,8 @@ add_mo2 <- function(measure_stats, metadata) {
 #' Organizes regression results into one data frame per chamber for subsequent
 #' correction and filtering steps.
 #'
-#' @param measure_stats Data frame returned by [add_mo2()].
-#' @param metadata Data frame returned by `extract$format_metadata()` for the
+#' @param measure_stats A data frame returned by [add_mo2()].
+#' @param metadata A data frame returned by `extract$format_metadata()` for the
 #'   same chambers.
 #' @returns A named list of chamber regression data frames.
 #' @export
@@ -284,14 +290,16 @@ build_regression_chamber_list <- function(measure_stats, metadata) {
 #' Prepares points, calculates regression statistics and MO2, and builds the
 #' chamber list used by subsequent pipeline steps.
 #'
-#' @param chambers List of concentration data frames from
+#' @param chambers A list of concentration data frames from
 #'   `extract$build_chamber_list()`.
-#' @param metadata Data frame returned by `extract$format_metadata()` for the
+#' @param metadata A data frame returned by `extract$format_metadata()` for the
 #'   same chambers.
-#' @param bin_size Positive whole number of observations per bin, or `NULL`
-#'   for unbinned data.
+#' @param bin_size Numeric (positive whole number) of observations per bin, or
+#'   `NULL` for unbinned data.
 #' @returns A list containing `regression_points`, `measure_stats`,
-#'   `chamber_list`, and `bin_size`.
+#'   `chamber_list`, and `bin_size`. Returns an error under the same conditions
+#'   as [prepare_regression_points()], [add_mo2()], and
+#'   [build_regression_chamber_list()].
 #' @export
 process_regressions <- function(chambers, metadata, bin_size = NULL) {
   points <- prepare_regression_points(chambers, bin_size)
@@ -311,12 +319,13 @@ process_regressions <- function(chambers, metadata, bin_size = NULL) {
 #'
 #' Runs unbinned regressions and regressions for each requested bin size.
 #'
-#' @param chambers List of concentration data frames from
+#' @param chambers A list of concentration data frames from
 #'   `extract$build_chamber_list()`.
-#' @param metadata Data frame returned by `extract$format_metadata()` for the
+#' @param metadata A data frame returned by `extract$format_metadata()` for the
 #'   same chambers.
-#' @param bin_sizes Numeric vector of unique positive whole-number bin sizes.
+#' @param bin_sizes Numeric vector (unique positive whole numbers) of bin sizes.
 #' @returns A list containing full `variants` and a `comparison` data frame.
+#'   Returns an error if `bin_sizes` is invalid.
 #' @export
 compare_regressions <- function(chambers, metadata, bin_sizes) {
   if (!is.numeric(bin_sizes) || length(bin_sizes) == 0 ||
