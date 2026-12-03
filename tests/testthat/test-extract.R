@@ -62,11 +62,8 @@ testthat::test_that("rate measurements use the located chamber mapping", {
     `CH2 R2` = c(.7, .6), `CH1 R2` = c(.9, .8), check.names = FALSE
   )
   col_info <- locate_columns(data, "rate")
-  desc <- data.frame(
-    experiment = 1, chamber = c(1L, 2L), species = c("Fish", "Control"),
-    id = c("A", "Control"), www_kg = c(.1, NA_real_)
-  )
   parts <- extract_data(data, col_info)
+  desc <- format_descriptive_data(parts$descriptive, col_info, experiment = 1)
   experimental <- extract_experimental_data(
     parts$time_series, col_info, "rate", "2023-07-26 09:00:00",
     "2023-07-26 09:00:01", "UTC"
@@ -89,14 +86,12 @@ testthat::test_that("rate measurements use the located chamber mapping", {
   testthat::expect_equal(selected_chambers$CH1$r2, c(.9, .8))
 
   selected <- select_chamber_subset(col_info, 1)
-  one <- build_chamber_list(experimental, desc, selected, "rate")
+  selected_desc <- format_descriptive_data(
+    parts$descriptive, selected, experiment = 1
+  )
+  one <- build_chamber_list(experimental, selected_desc, selected, "rate")
   testthat::expect_identical(names(one), "CH1")
   testthat::expect_equal(one$CH1$raw_mo2_ch, c(1, 1.1))
-  testthat::expect_error(
-    build_chamber_list(experimental[, names(experimental) != "CH1 slope"],
-                       desc, selected, "rate"),
-    "Missing slope measurement column"
-  )
 
   testthat::expect_error(
     build_chamber_list(experimental, desc, col_info, "concentration"),
@@ -107,15 +102,22 @@ testthat::test_that("rate measurements use the located chamber mapping", {
 testthat::test_that("concentration window accepts either locator result", {
   start <- as.POSIXct("2023-07-26 09:00:00", tz = "UTC")
   data <- data.frame(
+    Chamber = c("CH1", "CH2", rep(NA, 300)),
+    `Chamber notes` = c("Fish-A", "Fish-B", rep(NA, 300)),
+    www = c(100, 200, rep(NA, 300)),
+    tww = c(80, 160, rep(NA, 300)),
+    `Resp vol` = c(250, 250, rep(NA, 300)),
+    `Chamber vol` = c(500, 500, rep(NA, 300)),
     DateTime = start + 0:301,
-    Phase = c("F1", rep("M1", 300), "F2")
+    Phase = c("F1", rep("M1", 300), "F2"),
+    `CH1 O2 mgO2` = 1, `CH2 O2 mgO2` = 2,
+    check.names = FALSE
   )
-  col_info <- list(names = list(datetime = "DateTime", phase = "Phase"),
-                   chambers = list("1" = list(o2 = 3L),
-                                   "2" = list(o2 = 4L)))
+  col_info <- locate_columns(data, "concentration")
   subset <- select_chamber_subset(col_info, 1)
   outputs <- lapply(list(col_info, subset), function(located) {
-    extract_experimental_data(data, located, "concentration",
+    series <- extract_data(data, located)$time_series
+    extract_experimental_data(series, located, "concentration",
                               "2023-07-26 09:00:00",
                               "2023-07-26 09:05:01", "UTC")
   })

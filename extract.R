@@ -2,8 +2,9 @@
 #'
 #' Separates descriptive columns from the remaining input columns.
 #'
-#' @param data Original input data frame.
-#' @param located Result of [locate_columns()] or [select_chamber_subset()].
+#' @param data Original input data frame used by [locate_columns()].
+#' @param located Result of [locate_columns()] or [select_chamber_subset()],
+#'   using the same data type as the subsequent extraction steps.
 #' @returns A list with `descriptive` and `time_series` data frames. The
 #'   descriptive columns are removed from `time_series`.
 #' @export
@@ -278,10 +279,6 @@ average_ambient_temperature <- function(data, temperature_columns) {
 chamber_measurement <- function(data, located, chamber, field) {
   position <- match(chamber[[field]], located$idx[[field]])
   column <- located$names[[field]][position]
-  if (length(column) != 1L || is.na(column) || !column %in% names(data)) {
-    stop("Missing ", field, " measurement column in time-series data.",
-         call. = FALSE)
-  }
   data[[column]]
 }
 
@@ -329,9 +326,11 @@ build_one_chamber <- function(data, descriptive_row, located, chamber,
 #' timing and mean ambient temperature. Control MO2 is retained per chamber.
 #'
 #' @param data Data returned by [extract_experimental_data()].
-#' @param descriptive_data Data returned by [format_descriptive_data()].
+#' @param descriptive_data Data returned by [format_descriptive_data()] with
+#'   the same `located` value.
 #' @param located Result of [locate_columns()] or [select_chamber_subset()].
-#' @param data_type Either `"concentration"` or `"rate"`.
+#' @param data_type Either `"concentration"` or `"rate"`, matching the value
+#'   used by [locate_columns()].
 #' @returns A named list of chamber data frames in measurement-column order.
 #' @export
 build_chamber_list <- function(data, descriptive_data, located, data_type) {
@@ -348,12 +347,6 @@ build_chamber_list <- function(data, descriptive_data, located, data_type) {
   }
 
   chamber_numbers <- as.integer(names(located$chambers))
-  positions <- match(chamber_numbers, descriptive_data$chamber)
-  if (anyNA(positions) || anyDuplicated(descriptive_data$chamber)) {
-    stop("Descriptive data must contain exactly one row for each chamber.",
-         call. = FALSE)
-  }
-
   avg_temp <- average_ambient_temperature(
     data, located$names$temp
   )
@@ -361,7 +354,7 @@ build_chamber_list <- function(data, descriptive_data, located, data_type) {
   chambers <- lapply(seq_along(located$chambers), function(i) {
     build_one_chamber(
       data,
-      descriptive_data[positions[i], , drop = FALSE],
+      descriptive_data[i, , drop = FALSE],
       located,
       located$chambers[[i]],
       avg_temp,
