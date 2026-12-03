@@ -262,8 +262,8 @@ average_ambient_temperature <- function(data, temperature_columns) {
 }
 
 #' Build one chamber data frame
-build_one_chamber <- function(data, descriptive_row, located, chamber,
-                              avg_temp, data_type) {
+build_chamber_data_frame <- function(data, descriptive_row, located, chamber,
+                                     avg_temp, data_type) {
   fields <- if (data_type == "concentration") "o2" else c("mo2", "slope", "r2")
   measurements <- setNames(lapply(fields, function(field) {
     position <- match(chamber[[field]], located$idx[[field]])
@@ -338,7 +338,7 @@ build_chamber_list <- function(data, descriptive_data, located, data_type) {
   )
 
   chambers <- lapply(seq_along(located$chambers), function(i) {
-    build_one_chamber(
+    build_chamber_data_frame(
       data,
       descriptive_data[i, , drop = FALSE],
       located,
