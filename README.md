@@ -50,6 +50,26 @@ summary. Controls are included. Missing R² and values below the threshold do
 not pass; values equal to the threshold pass. This step does not filter negative
 MO2 or perform background correction.
 
+Plot prepared concentration chambers, raw MO2, or R² quality diagnostics
+independently:
+
+```r
+box::use(./plots[plot_raw_instrument_data, plot_raw_data,
+                plot_raw_control_data, plot_quality_diagnostics])
+
+# Concentration input after run_pipeline():
+plot_raw_instrument_data(result$chambers, output_file = "output/o2.pdf")
+plot_raw_data(result$regression$chamber_list, result$metadata)
+plot_raw_control_data(result$regression$chamber_list, result$metadata)
+plot_quality_diagnostics(quality, output_file = "output/quality.pdf")
+```
+
+For rate input, pass `result$chambers` instead of
+`result$regression$chamber_list` to the raw MO2 plots. Experimental and control
+MO2 are plotted separately because their units differ. Plots are drawn on the
+current graphics device and optionally saved to PDF. Panels with no finite
+time/measurement pairs are marked; a plot with no finite pairs errors.
+
 To save preparation and run regression later:
 
 ```r

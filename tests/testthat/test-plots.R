@@ -1,0 +1,106 @@
+box::use(
+  ../../pipeline[prepare_data],
+  ../../regress[process_regressions],
+  ../../filter[process_quality_control],
+  ../../plots[plot_raw_instrument_data, plot_raw_data, plot_raw_control_data,
+              plot_quality_diagnostics]
+)
+
+testthat::test_that("plots accept preparation, regression and quality outputs", {
+  start <- as.POSIXct("2023-07-26 09:00:00", tz = "UTC")
+  elapsed <- 0:301
+  concentration <- data.frame(
+    Chamber = c("CH1", "CH2", rep(NA, 300)),
+    `Chamber notes` = c("Fish-A", "Control-Control", rep(NA, 300)),
+    www = c(100, NA, rep(NA, 300)), tww = c(80, NA, rep(NA, 300)),
+    `Resp vol` = c(250, NA, rep(NA, 300)),
+    `Chamber vol` = c(500, 1000, rep(NA, 300)),
+    DateTime = format(start + elapsed, "%Y-%m-%d %H:%M:%S", tz = "UTC"),
+    Phase = c("F1", rep("M1", 300), "F2"),
+    `CH2 O2 mgO2` = 7 - elapsed / 500 + sin(elapsed) / 1000,
+    `CH1 O2 mgO2` = 10 - elapsed / 100 + sin(elapsed) / 1000,
+    check.names = FALSE
+  )
+  prepared <- prepare_data(concentration, "concentration", 18,
+                           "2023-07-26 09:00:00", "2023-07-26 09:05:01",
+                           "UTC", "%Y-%m-%d %H:%M:%S")
+  regression <- process_regressions(prepared$chambers, prepared$metadata, 2)
+  quality <- process_quality_control(regression$chamber_list, prepared$metadata)
+  output <- tempfile()
+  dir.create(output)
+  current_device <- file.path(output, "current.pdf")
+  grDevices::pdf(current_device)
+  on.exit(grDevices::dev.off(), add = TRUE)
+
+  plot_raw_instrument_data(prepared$chambers, output_file = file.path(output, "o2.pdf"))
+  plot_raw_data(regression$chamber_list, prepared$metadata,
+                output_file = file.path(output, "raw.pdf"))
+  plot_raw_control_data(regression$chamber_list, prepared$metadata,
+                        output_file = file.path(output, "control.pdf"))
+  plot_quality_diagnostics(quality, output_file = file.path(output, "quality.pdf"))
+  files <- file.path(output, c("o2.pdf", "raw.pdf", "control.pdf", "quality.pdf"))
+  testthat::expect_true(all(file.exists(files)))
+  testthat::expect_true(all(file.info(files)$size > 0))
+
+  rate <- data.frame(
+    Chamber = c("CH1", "CH2", NA, NA),
+    `Chamber notes` = c("Fish-A", "Control-Control", NA, NA),
+    www = c(100, NA, NA, NA), tww = c(80, NA, NA, NA),
+    `Resp vol` = c(250, NA, NA, NA), `Chamber vol` = c(500, 1000, NA, NA),
+    DateTime = format(start + 0:3, "%Y-%m-%d %H:%M:%S", tz = "UTC"),
+    `Time sec` = 0:3,
+    `CH2 MO2` = c(1, 2, 3, 4), `CH1 MO2` = c(2, 3, 4, 5),
+    `CH2 slope` = rep(-1, 4), `CH1 slope` = rep(-2, 4),
+    `CH2 R2` = c(.8, .9, NA, .6), `CH1 R2` = c(.89, .9, NA, .95),
+    check.names = FALSE
+  )
+  prepared_rate <- prepare_data(rate, "rate", 18, "2023-07-26 09:00:00",
+                                "2023-07-26 09:00:03", "UTC",
+                                "%Y-%m-%d %H:%M:%S")
+  testthat::expect_silent(plot_raw_data(prepared_rate$chambers, prepared_rate$metadata))
+  testthat::expect_silent(plot_raw_control_data(prepared_rate$chambers,
+                                               prepared_rate$metadata))
+  rate_quality <- process_quality_control(prepared_rate$chambers, prepared_rate$metadata)
+  testthat::expect_silent(plot_quality_diagnostics(rate_quality))
+})
+
+testthat::test_that("plots report missing data and handle empty chambers", {
+  metadata <- data.frame(chamber = c(1L, 2L), species = c("Fish", "Control"),
+                         id = c("A", "Control"))
+  chamber <- function(id, number, value) {
+    data.frame(chamber = number, id = id, time = 0:1, o2 = value,
+               raw_mo2_kg_www = value, raw_mo2_ch = value, r2 = c(NA_real_, NA_real_))
+  }
+  chambers <- list(CH1 = chamber("A", 1, c(3, 3)),
+                   CH2 = chamber("Control", 2, c(NA_real_, NA_real_)))
+  output <- tempfile(fileext = ".pdf")
+  grDevices::pdf(output)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  testthat::expect_silent(plot_raw_instrument_data(chambers))
+  testthat::expect_error(plot_raw_control_data(chambers, metadata), "No finite")
+  testthat::expect_error(plot_raw_data(chambers[1], metadata), "must match")
+  chambers$CH2$id[1] <- "wrong"
+  testthat::expect_error(plot_raw_data(chambers, metadata), "does not match")
+  chambers$CH2$id[1] <- "Control"
+  testthat::expect_error(plot_raw_control_data(chambers[1], metadata[1, ]),
+                         "No control chambers")
+  quality_metadata <- transform(metadata, experiment = 1)
+  quality <- process_quality_control(chambers, quality_metadata)
+  testthat::expect_silent(plot_quality_diagnostics(quality))
+
+  chambers$CH1$o2 <- NA_real_
+  testthat::expect_error(plot_raw_instrument_data(chambers), "No finite")
+})
+
+testthat::test_that("experimental plots support more than six chambers", {
+  metadata <- data.frame(chamber = 1:8, species = "Fish",
+                         id = paste0("A", 1:8))
+  chambers <- lapply(1:8, function(i) {
+    data.frame(chamber = i, id = metadata$id[i], time = 0:1,
+               raw_mo2_kg_www = c(i, i + 1))
+  })
+  names(chambers) <- paste0("CH", 1:8)
+  grDevices::pdf(tempfile(fileext = ".pdf"))
+  on.exit(grDevices::dev.off(), add = TRUE)
+  testthat::expect_silent(plot_raw_data(chambers, metadata))
+})
