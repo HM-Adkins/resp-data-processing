@@ -30,7 +30,8 @@ locate_columns <- function(data, data_type = c("concentration", "rate")) {
     datetime = "date.*time",
     time_sec = "time.*sec",
     phase = "^phase$",
-    temp = "^amb[.\\s]+temp[.\\s]+n[^a-z0-9]*[12][.\\s]+(?:avg[.\\s]+temp[.\\s]+)?[^a-z0-9]*c[^a-z0-9]*$",
+    temp = "(?x)^amb[.\\s]+temp[.\\s]+n[^a-z0-9]*[12][.\\s]+
+      (?:avg[.\\s]+temp[.\\s]+)?[^a-z0-9]*c[^a-z0-9]*$",
     o2 = "ch[.\\s]*\\d+[.\\s]+o2.*mgo2",
     mo2 = "ch.*mo2",
     slope = "ch.*slope",
@@ -67,7 +68,8 @@ locate_columns <- function(data, data_type = c("concentration", "rate")) {
     numbers <- extracted_chambers[[field]]
     if (anyNA(numbers) || anyDuplicated(numbers)) {
       stop("Invalid or duplicate chamber numbers in ", field, " columns.",
-           call. = FALSE)
+        call. = FALSE
+      )
     }
   }
 
@@ -76,8 +78,12 @@ locate_columns <- function(data, data_type = c("concentration", "rate")) {
   }
 
   validate_required_columns(result, data_type)
-  result$chambers <- stats::setNames(lapply(seq_along(extracted_chambers[[1]]), function(i) {
-    stats::setNames(lapply(fields, function(field) result$idx[[field]][i]), fields)
+  result$chambers <- stats::setNames(lapply(seq_along(
+    extracted_chambers[[1]]
+  ), function(i) {
+    stats::setNames(lapply(
+      fields, function(field) result$idx[[field]][i]
+    ), fields)
   }), as.character(extracted_chambers[[1]]))
   result
 }
@@ -116,8 +122,7 @@ validate_required_columns <- function(col_info, data_type) {
 
   required <- c(
     common,
-    switch(
-      data_type,
+    switch(data_type,
       concentration = c("phase", "o2"),
       rate = c("time_sec", "mo2", "slope", "r2")
     )
@@ -126,7 +131,8 @@ validate_required_columns <- function(col_info, data_type) {
   missing <- setdiff(required, names(col_info$idx))
   if (length(missing) > 0) {
     stop("Missing required columns: ", paste(missing, collapse = ", "),
-         call. = FALSE)
+      call. = FALSE
+    )
   }
 
   invisible(NULL)
@@ -136,14 +142,16 @@ validate_required_columns <- function(col_info, data_type) {
 #' for respiration rate data
 #'
 #' @param col_info A list returned by [locate_columns()].
-#' @param extracted_chambers Named list of chamber-number vectors, one per field.
+#' @param extracted_chambers Named list of chamber number vectors for each
+#'  field.
 #' @returns Invisibly returns `NULL` when validation succeeds; otherwise errors.
 validate_column_order <- function(extracted_chambers) {
   for (field in names(extracted_chambers)) {
     numbers <- extracted_chambers[[field]]
     if (anyNA(numbers) || anyDuplicated(numbers)) {
       stop("Invalid or duplicate chamber numbers in ", field, " columns.",
-           call. = FALSE)
+        call. = FALSE
+      )
     }
   }
   if (any(!vapply(extracted_chambers, function(numbers) {
