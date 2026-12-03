@@ -29,6 +29,27 @@ The result contains `located`, `metadata`, `experimental`, `chambers`, and
 Correction is not yet run by the pipeline. Use `prepare_data()` separately
 when preparation without regression is needed.
 
+Run R² quality control independently on prepared rate chambers or on the
+regression chambers for concentration data:
+
+```r
+box::use(./filter[process_quality_control])
+
+# After run_pipeline() with rate data:
+quality <- process_quality_control(result$chambers, result$metadata, 0.9)
+
+# After run_pipeline() with concentration data:
+quality <- process_quality_control(
+  result$regression$chamber_list, result$metadata, 0.9
+)
+```
+
+Quality control returns all chambers with `r2_quality` flags, a separate
+`filtered_chambers` list containing only passing rows, and a per-chamber
+summary. Controls are included. Missing R² and values below the threshold do
+not pass; values equal to the threshold pass. This step does not filter negative
+MO2 or perform background correction.
+
 To save preparation and run regression later:
 
 ```r
