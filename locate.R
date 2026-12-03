@@ -2,20 +2,21 @@
 #'
 #' Identifies input columns for the metadata, timing, phase, temperature, and
 #' chamber-specific measurement fields recognized by the pipeline. Oxygen
-#' concentration input requires `chamber`, `chamber_notes`, `www_g`, `tww_g`,
-#' `resp_vol_ml`, `ch_vol_ml`, `datetime`, `phase`, and `o2`. Rate input
-#' requires `chamber`, `chamber_notes`, `www_g`, `tww_g`, `resp_vol_ml`,
+#' concentration data requires `chamber`, `chamber_notes`, `www_g`, `tww_g`,
+#' `resp_vol_ml`, `ch_vol_ml`, `datetime`, `phase`, and `o2`. Respiration rate
+#' data requires `chamber`, `chamber_notes`, `www_g`, `tww_g`, `resp_vol_ml`,
 #' `ch_vol_ml`, `datetime`, `time_sec`, `mo2`, `slope`, and `r2`.
 #'
 #' @param data A data frame whose column names will be searched.
 #' @param data_type Either `"concentration"` or `"rate"`. `"concentration"`
-#'   for oxygen concentration observations or `"rate"` for respiration rate
+#'   for oxygen concentration data or `"rate"` for respiration rate
 #'   data. Determines which columns are required.
-#' @returns A list with two named components. `idx` maps each located field to
+#' @returns A list with three named components. `idx` maps each located field to
 #'   its column position or positions in `data`; `names` maps each field to
 #'   the corresponding column name or names. Returns an error if duplicate
-#'   metadata columns are located. Also returns an error if required columns
-#'   are missing.
+#'   metadata columns are located or if duplicates are detected within each
+#'   chamber-specific measurement field. Also returns an error if required
+#'   columns are missing.
 #' @export
 locate_columns <- function(data, data_type = c("concentration", "rate")) {
   data_type <- match.arg(data_type)
@@ -44,7 +45,7 @@ locate_columns <- function(data, data_type = c("concentration", "rate")) {
       ignore.case = TRUE, perl = TRUE
     )
 
-  if (nm %in% names(patterns)[1:9] && length(matches) > 1) {
+    if (nm %in% names(patterns)[1:9] && length(matches) > 1) {
       stop(
         "Multiple columns matched ", nm, ": ",
         paste(names(data)[matches], collapse = ", "),
@@ -57,8 +58,40 @@ locate_columns <- function(data, data_type = c("concentration", "rate")) {
     result$names[[nm]] <- names(data)[matches]
   }
 
-  validate_columns(result, data_type)
+  fields <- if (data_type == "concentration") "o2" else c("mo2", "slope", "r2")
+  extracted_chambers <- setNames(lapply(fields, function(field) {
+    extract_chamber_numbers(result$names[[field]])
+  }), fields)
+
+  for (field in fields) {
+    numbers <- extracted_chambers[[field]]
+    if (anyNA(numbers) || anyDuplicated(numbers)) {
+      stop("Invalid or duplicate chamber numbers in ", field, " columns.",
+           call. = FALSE)
+    }
+  }
+
+  if (data_type == "rate") {
+    validate_column_order(extracted_chambers)
+  }
+
+  validate_required_columns(result, data_type)
+  result$chambers <- setNames(lapply(seq_along(extracted_chambers[[1]]), function(i) {
+    setNames(lapply(fields, function(field) result$idx[[field]][i]), fields)
+  }), as.character(extracted_chambers[[1]]))
   result
+}
+
+#' Extract chamber numbers from measurement column names
+#'
+#' @param column_names Character vector of measurement column names.
+#' @returns An integer vector of chamber numbers in input order. Names without
+#'   a valid chamber number produce `NA`.
+extract_chamber_numbers <- function(column_names) {
+  suppressWarnings(as.integer(stringr::str_match(
+    column_names,
+    stringr::regex("ch[.\\s]*(\\d+)", ignore_case = TRUE)
+  )[, 2]))
 }
 
 #' Validate required columns are present
@@ -75,7 +108,7 @@ locate_columns <- function(data, data_type = c("concentration", "rate")) {
 #'   data. Determines which columns are required.
 #' @returns Invisibly returns `NULL` when validation succeeds. Otherwise,
 #'   returns an error.
-validate_columns <- function(col_info, data_type) {
+validate_required_columns <- function(col_info, data_type) {
   common <- c(
     "chamber", "chamber_notes", "www_g", "tww_g",
     "resp_vol_ml", "ch_vol_ml", "datetime"
@@ -99,59 +132,51 @@ validate_columns <- function(col_info, data_type) {
   invisible(NULL)
 }
 
+#' Validate that the order of chambers is the same across measurement fields
+#' for respiration rate data
+#'
+#' @param col_info A list returned by [locate_columns()].
+#' @param extracted_chambers Named list of chamber-number vectors, one per field.
+#' @returns Invisibly returns `NULL` when validation succeeds; otherwise errors.
+validate_column_order <- function(extracted_chambers) {
+  for (field in names(extracted_chambers)) {
+    numbers <- extracted_chambers[[field]]
+    if (anyNA(numbers) || anyDuplicated(numbers)) {
+      stop("Invalid or duplicate chamber numbers in ", field, " columns.",
+           call. = FALSE)
+    }
+  }
+  if (any(!vapply(extracted_chambers, function(numbers) {
+    identical(numbers, extracted_chambers[[1]])
+  }, logical(1)))) {
+    stop("Measurement columns have inconsistent chamber order.", call. = FALSE)
+  }
+  invisible(NULL)
+}
+
 #' Select a subset of chambers
 #'
 #' Use only when analyzing fewer than all available chambers. Selected
 #' measurement columns retain their original order.
 #'
 #' @param col_info A list returned by [locate_columns()].
-#' @param data_type Either `"concentration"` or `"rate"`. `"concentration"`
-#'   for oxygen concentration observations or `"rate"` for respiration rate
-#'   data. Determines which columns are required.
 #' @param chamber_numbers Chamber numbers to include.
-#' @returns A list containing `col_info`, selected `chamber_numbers`, and
-#'   selected measurement `columns`. Returns an error if required columns are
-#'   missing.
+#' @returns The input list with `chambers` restricted to the selected
+#'   chambers. `idx` and `names` still describe the original input data.
 #' @export
-select_chamber_subset <- function(col_info, data_type, chamber_numbers) {
-  data_type <- match.arg(data_type, c("concentration", "rate"))
-  fields <- switch(
-    data_type,
-    concentration = "o2",
-    rate = c("mo2", "slope", "r2")
-  )
-
-  selected <- lapply(fields, function(field) {
-    column_names <- col_info$names[[field]]
-    numbers <- as.integer(stringr::str_match(
-      column_names,
-      stringr::regex("ch[.\\s]*(\\d+)", ignore_case = TRUE)
-    )[, 2])
-
-    missing <- setdiff(chamber_numbers, numbers)
-    if (length(missing) > 0) {
-      stop(
-        "Missing ", field, " columns for chambers: ",
-        paste(missing, collapse = ", "),
-        call. = FALSE
-      )
-    }
-
-    keep <- numbers %in% chamber_numbers
-    list(numbers = numbers[keep], columns = column_names[keep])
-  })
-
-  selected_numbers <- selected[[1]]$numbers
-  if (any(!vapply(selected, function(x) {
-    identical(x$numbers, selected_numbers)
-  }, logical(1)))) {
-    stop("Selected measurement columns have inconsistent chamber order.",
-         call. = FALSE)
+select_chamber_subset <- function(col_info, chamber_numbers) {
+  chambers <- col_info$chambers
+  missing <- setdiff(as.character(chamber_numbers), names(chambers))
+  if (length(missing) > 0) {
+    stop(
+      "Missing columns for chambers: ",
+      paste(missing, collapse = ", "),
+      call. = FALSE
+    )
   }
 
-  list(
-    col_info = col_info,
-    chamber_numbers = selected_numbers,
-    columns = setNames(lapply(selected, `[[`, "columns"), fields)
-  )
+  col_info$chambers <- chambers[
+    names(chambers) %in% as.character(chamber_numbers)
+  ]
+  col_info
 }
