@@ -64,6 +64,8 @@ locate_columns <- function(data, data_type = c("concentration", "rate")) {
     extract_chamber_numbers(result$names[[field]])
   }), fields)
 
+  validate_required_columns(result, data_type)
+
   for (field in fields) {
     numbers <- extracted_chambers[[field]]
     if (anyNA(numbers) || anyDuplicated(numbers)) {
@@ -77,7 +79,6 @@ locate_columns <- function(data, data_type = c("concentration", "rate")) {
     validate_column_order(extracted_chambers)
   }
 
-  validate_required_columns(result, data_type)
   result$chambers <- stats::setNames(lapply(seq_along(
     extracted_chambers[[1]]
   ), function(i) {
