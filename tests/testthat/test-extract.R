@@ -112,11 +112,15 @@ testthat::test_that("metadata numeric conversion handles blanks and rejects inva
   )
   located <- locate_columns(data, "concentration")
   descriptive <- extract_descriptive_data(data, located)$descriptive
-  formatted <- format_descriptive_data(descriptive, located, experiment = 1)
+  testthat::expect_no_warning(
+    formatted <- format_descriptive_data(descriptive, located, experiment = 1)
+  )
   testthat::expect_identical(formatted$species, c("Control", "Fish"))
   testthat::expect_identical(formatted$id, c("Control", "A-1"))
   testthat::expect_equal(formatted$www_kg, c(NA_real_, 0.1))
   testthat::expect_equal(formatted$resp_vol_ml, c(NA_real_, 250))
+  testthat::expect_identical(formatted$tww_g[1], NA_real_)
+  testthat::expect_identical(formatted$resp_vol_ml[1], NA_real_)
 
   descriptive$www[1] <- "bad"
   testthat::expect_error(format_descriptive_data(descriptive, located, 1),

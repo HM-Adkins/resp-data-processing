@@ -45,8 +45,10 @@ parse_chamber_notes <- function(notes, id_delimiter) {
 
 #' Format descriptive chamber data
 #'
-#' Parses chamber numbers, species and IDs; converts measurements to numeric;
-#' calculates weights in kilograms; and orders rows by measurement columns.
+#' Parses chamber numbers, species and IDs; converts measurements to numeric
+#' while preserving missing values; calculates weights in kilograms; and
+#' orders rows by measurement columns. Non-missing, non-numeric measurements
+#' produce an error.
 #'
 #' @param data Descriptive data frame from [extract_descriptive_data()].
 #' @param located Result of [locate_columns()] or [select_chamber_subset()].
