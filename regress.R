@@ -1,22 +1,15 @@
 #' Filter measurement phases
 #'
 #' Collects M-phase oxygen measurements from the chamber list. Phase labels
-#' are normalized; invalid observations are retained for loss reporting.
+#' are normalized; invalid observations are retained.
 #'
 #' @param chambers A list of concentration data frames from
 #'   `extract$build_chamber_list()`.
 #' @returns A data frame of measurement-phase observations. Returns an error
-#'   if O2 or time columns are not numeric, or if no measurement phases exist.
+#'   if no measurement phases exist.
 #' @export
 filter_measure_phases <- function(chambers) {
   points <- dplyr::bind_rows(lapply(chambers, function(chamber_data) {
-    if (!all(vapply(
-      chamber_data[c("o2", "time_sec", "time_hour")],
-      is.numeric, logical(1)
-    ))) {
-      stop("O2 and time columns must be numeric.", call. = FALSE)
-    }
-
     dplyr::transmute(
       chamber_data,
       chamber = .data$chamber,
@@ -39,7 +32,7 @@ filter_measure_phases <- function(chambers) {
 #' @param points A data frame returned by [filter_measure_phases()].
 #' @param bin_size Numeric (positive whole number), or `NULL` for unbinned data.
 #' @returns Invisibly returns `NULL`; warns when observations are excluded.
-warn_regression_losses <- function(points, bin_size) {
+check_measures <- function(points, bin_size) {
   losses <- points |>
     dplyr::group_by(.data$chamber, .data$phase) |>
     dplyr::summarise(
@@ -72,12 +65,12 @@ warn_regression_losses <- function(points, bin_size) {
   invisible(NULL)
 }
 
-#' Filter valid regression observations
+#' Filter valid measures
 #'
 #' @param points A data frame returned by [filter_measure_phases()].
 #' @returns A data frame of finite observations ordered by chamber, phase, and
 #'   time.
-filter_valid_regression_points <- function(points) {
+filter_valid_measures <- function(points) {
   points |>
     dplyr::filter(
       is.finite(.data$o2),
@@ -101,7 +94,7 @@ validate_bin_size <- function(bin_size) {
   invisible(NULL)
 }
 
-#' Average complete bins of regression points
+#' Bin measures
 #'
 #' Excludes invalid observations, orders points by time, and averages complete
 #' bins within each chamber and phase. Excluded observations are reported.
@@ -111,13 +104,13 @@ validate_bin_size <- function(bin_size) {
 #' @returns A data frame of averaged points for complete bins. Returns an error
 #'   if `bin_size` is invalid or `NULL`.
 #' @export
-bin_regression_points <- function(points, bin_size) {
+bin_measures <- function(points, bin_size) {
   validate_bin_size(bin_size)
   if (is.null(bin_size)) {
     stop("bin_size must be a positive whole number.", call. = FALSE)
   }
-  warn_regression_losses(points, bin_size)
-  points <- filter_valid_regression_points(points)
+  check_measures(points, bin_size)
+  points <- filter_valid_measures(points)
   points |>
     dplyr::group_by(.data$chamber, .data$phase) |>
     dplyr::mutate(bin = (dplyr::row_number() - 1) %/% bin_size + 1) |>
@@ -130,7 +123,6 @@ bin_regression_points <- function(points, bin_size) {
       .groups = "drop"
     )
 }
-
 
 #' Mean of finite values
 #'
@@ -158,18 +150,18 @@ fit_regression <- function(o2, time_hour) {
   )
 }
 
-#' Summarise regression points
+#' Summarise regression
 #'
 #' Calculates regression statistics for each chamber and M phase. Phases
 #' without usable points are retained with `n_points = 0` and missing
 #' statistics.
 #'
 #' @param points A data frame of valid, ordered regression points, optionally
-#'   averaged by [bin_regression_points()].
+#'   averaged by [bin_measures()].
 #' @param chambers A list of concentration data frames used to prepare `points`.
 #' @returns A data frame of chamber-phase regression statistics.
 #' @export
-summarise_regression_points <- function(points, chambers) {
+summarise_regression <- function(points, chambers) {
   phase_means <- dplyr::bind_rows(chambers) |>
     dplyr::mutate(phase = toupper(trimws(as.character(.data$phase)))) |>
     dplyr::filter(grepl("^M[0-9]+$", .data$phase)) |>
@@ -219,7 +211,7 @@ summarise_regression_points <- function(points, chambers) {
 #' for each chamber must be present and positive.
 #'
 #' @param measure_stats A data frame returned by
-#'   [summarise_regression_points()].
+#'   [summarise_regression()].
 #' @param metadata A data frame returned by `extract$format_metadata()` for the
 #'   same chambers.
 #' @returns Regression statistics with `phase`, `loop`, and MO2 columns.
@@ -274,7 +266,6 @@ add_mo2 <- function(measure_stats, metadata) {
     dplyr::relocate(.data$phase, .data$loop)
 }
 
-
 #' Build a regression chamber list
 #'
 #' Organizes regression results into one data frame per chamber for subsequent
@@ -309,7 +300,6 @@ build_regression_chamber_list <- function(measure_stats, metadata) {
   chambers
 }
 
-
 #' Process concentration regressions
 #'
 #' Prepares points, calculates regression statistics and MO2, and builds the
@@ -331,12 +321,12 @@ process_regressions <- function(chambers, metadata, bin_size = NULL) {
   validate_bin_size(bin_size)
   points <- filter_measure_phases(chambers)
   if (is.null(bin_size)) {
-    warn_regression_losses(points, NULL)
-    points <- filter_valid_regression_points(points)
+    check_measures(points, NULL)
+    points <- filter_valid_measures(points)
   } else {
-    points <- bin_regression_points(points, bin_size)
+    points <- bin_measures(points, bin_size)
   }
-  stats <- summarise_regression_points(points, chambers)
+  stats <- summarise_regression(points, chambers)
   stats <- add_mo2(stats, metadata)
 
   list(
@@ -346,7 +336,6 @@ process_regressions <- function(chambers, metadata, bin_size = NULL) {
     bin_size = bin_size
   )
 }
-
 
 #' Compare regression bin sizes
 #'
