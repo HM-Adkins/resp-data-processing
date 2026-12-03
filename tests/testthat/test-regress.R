@@ -33,6 +33,7 @@ testthat::test_that("regression uses extracted chambers and metadata", {
   slope <- unname(stats::coef(stats::lm(o2 ~ time_hour, data = fish))[2])
 
   testthat::expect_identical(names(result$chamber_list), c("CH2", "CH1"))
+  testthat::expect_identical(result$chamber_list$CH1$loop, 1L)
   testthat::expect_equal(result$chamber_list$CH1$slope, slope)
   testthat::expect_equal(result$chamber_list$CH1$raw_mo2_kg_www,
                          -slope * 0.25 / 0.1)
@@ -44,6 +45,20 @@ testthat::test_that("regression uses extracted chambers and metadata", {
   input$metadata$www_kg[input$metadata$chamber == 1] <- NA_real_
   testthat::expect_error(process_regressions(input$chambers, input$metadata),
                          "Missing or invalid weight or volume")
+})
+
+testthat::test_that("regression chambers retain measurement loop numbers", {
+  input <- make_regression_input()
+  input$chambers <- lapply(input$chambers, function(chamber) {
+    second <- chamber[chamber$phase == "M1", ]
+    second$phase <- "M2"
+    second$time_sec <- second$time_sec + 300
+    second$time_hour <- second$time_sec / 3600
+    rbind(chamber, second)
+  })
+  result <- process_regressions(input$chambers, input$metadata)
+  testthat::expect_identical(result$chamber_list$CH1$loop, c(1L, 2L))
+  testthat::expect_identical(result$chamber_list$CH2$loop, c(1L, 2L))
 })
 
 testthat::test_that("binning reports losses and retains empty phases", {

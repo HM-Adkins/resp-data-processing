@@ -12,7 +12,7 @@ make_rate_input <- function() {
     `Resp vol` = c(250, NA, NA, NA),
     `Chamber vol` = c(500, 500, NA, NA),
     DateTime = paste0("2023-07-26 09:00:0", 0:3),
-    `Time sec` = 0:3,
+    `Time sec` = 0:3, Loop = 1:4,
     `CH2 MO2` = c(1, 1, 1, 1), `CH1 MO2` = c(1, -2, 3, 4),
     `CH2 slope` = c(-1, -1, -1, -1), `CH1 slope` = c(-1, -1, -1, -1),
     `CH2 R2` = c(.8, .9, NA, .6), `CH1 R2` = c(.89, .9, NA, .95),
@@ -34,6 +34,7 @@ testthat::test_that("rate quality retains flags and filters at the threshold", {
   testthat::expect_identical(result$chamber_list$CH2$r2_quality,
                              c("low_r2", "pass", "missing_r2", "low_r2"))
   testthat::expect_equal(result$filtered_chambers$CH1$raw_mo2_kg_www, c(-2, 4))
+  testthat::expect_equal(result$filtered_chambers$CH1$loop, c(2, 4))
   testthat::expect_equal(result$filtered_chambers$CH2$r2, .9)
   testthat::expect_equal(result$summary$n_raw, c(4, 4))
   testthat::expect_equal(result$summary$n_pass_r2, c(1, 2))
@@ -66,6 +67,7 @@ testthat::test_that("regression chamber output can be quality filtered", {
   )
   result <- process_quality_control(regression$chamber_list, prepared$metadata)
   testthat::expect_identical(result$chamber_list$CH1$r2_quality, "pass")
+  testthat::expect_equal(result$chamber_list$CH1$loop, 1L)
   testthat::expect_identical(result$chamber_list$CH2$r2_quality, "missing_r2")
   testthat::expect_equal(nrow(result$filtered_chambers$CH2), 0L)
   testthat::expect_equal(result$summary$n_missing_r2, c(0, 1))

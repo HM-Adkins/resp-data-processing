@@ -241,6 +241,8 @@ filter_phase <- function(data, phase_column,
 #'   `"YYYY-MM-DD HH:MM:SS"` format.
 #' @param tz Character string naming the time zone for the boundaries.
 #' @returns Selected rows with `time_sec` and `time_hour` elapsed-time columns.
+#'   Rate loop values are converted to numeric whole numbers; blank or missing
+#'   values remain `NA`. Other invalid loop values produce an error.
 #' @export
 extract_experimental_data <- function(data, located, data_type, start_time,
                                       end_time, tz) {
@@ -268,6 +270,14 @@ extract_experimental_data <- function(data, located, data_type, start_time,
       stop("Rate input contains invalid time-in-seconds values.", call. = FALSE)
     }
     seconds <- seconds - seconds[1]
+    loop_column <- located$names$loop
+    loop_text <- as.character(experimental[[loop_column]])
+    loop_text[!is.na(loop_text) & !nzchar(trimws(loop_text))] <- NA_character_
+    loop <- suppressWarnings(as.numeric(loop_text))
+    if (any(!is.na(loop_text) & (!is.finite(loop) | loop != floor(loop)))) {
+      stop("Rate input contains invalid loop values.", call. = FALSE)
+    }
+    experimental[[loop_column]] <- loop
   }
 
   experimental$time_sec <- seconds
@@ -307,6 +317,7 @@ average_ambient_temperature <- function(data, temperature_columns) {
 #' @param avg_temp Numeric vector of mean temperatures, one per data row.
 #' @param data_type Character string: `"concentration"` or `"rate"`.
 #' @returns A data frame containing the chamber's metadata and measurements.
+#'   Rate data include the input loop number as a numeric column.
 build_chamber_data_frame <- function(data, metadata_row, located, chamber,
                                      avg_temp, data_type) {
   fields <- if (data_type == "concentration") "o2" else c("mo2", "slope", "r2")
@@ -334,6 +345,7 @@ build_chamber_data_frame <- function(data, metadata_row, located, chamber,
     return(result)
   }
 
+  result$loop <- data[[located$names$loop]]
   result$r2 <- measurements$r2
   result$slope <- measurements$slope
   mo2 <- measurements$mo2

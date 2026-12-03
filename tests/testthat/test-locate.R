@@ -12,10 +12,17 @@ testthat::test_that("rate chamber order is checked before optional selection", {
     `Resp vol` = 250, `Chamber vol` = 500, DateTime = "2023-07-26",
     `Time sec` = 0, `CH2 MO2` = 2, `CH1 MO2` = 1,
     `CH2 slope` = -2, `CH1 slope` = -1,
-    `CH2 R2` = .9, `CH1 R2` = .8, check.names = FALSE
+    `CH2 R2` = .9, `CH1 R2` = .8, Loop = 1, check.names = FALSE
   )
 
   col_info <- locate_columns(data, "rate")
+  testthat::expect_identical(col_info$names$loop, "Loop")
+  testthat::expect_error(locate_columns(data[, names(data) != "Loop"], "rate"),
+                         "Missing required columns: loop")
+  duplicated_loop <- data
+  duplicated_loop$loop <- 1
+  testthat::expect_error(locate_columns(duplicated_loop, "rate"),
+                         "Multiple columns matched loop")
   testthat::expect_identical(names(col_info$chambers), c("2", "1"))
   testthat::expect_identical(
     col_info$chambers[["1"]],
@@ -84,7 +91,7 @@ testthat::test_that("column order validation runs only for rate input", {
     Chamber = 1, `Chamber notes` = "Fish-A", www = 100, tww = 80,
     `Resp vol` = 250, `Chamber vol` = 500, DateTime = "2023-07-26",
     Phase = "F1", `CH1 O2 mgO2` = 1, `Time sec` = 0, `CH1 MO2` = 1,
-    `CH1 slope` = -1, `CH1 R2` = .9, check.names = FALSE
+    `CH1 slope` = -1, `CH1 R2` = .9, Loop = 1, check.names = FALSE
   )
   env <- new.env(parent = environment(locate_columns))
   env$validate_column_order <- function(extracted_chambers) {
@@ -105,7 +112,7 @@ testthat::test_that("rate columns must have valid unique chamber numbers", {
     Chamber = 1, `Chamber notes` = "Fish-A", www = 100, tww = 80,
     `Resp vol` = 250, `Chamber vol` = 500, DateTime = "2023-07-26",
     `Time sec` = 0, `CH1 MO2` = 1, `CH1 slope` = -1,
-    `CH1 R2` = .9, check.names = FALSE
+    `CH1 R2` = .9, Loop = 1, check.names = FALSE
   )
   invalid <- data
   names(invalid)[names(invalid) == "CH1 slope"] <- "CH slope"

@@ -22,6 +22,12 @@ to a positive whole number to average observations before regression; `NULL`
 uses unbinned observations. Rate data do not use `bin_size`.
 Concentration regressions require positive whole wet weight and respiration
 volume for experimental chambers, and positive chamber volume for controls.
+Rate input must contain a `Loop` column with whole-number loop identifiers.
+Blank or missing values remain `NA`; other invalid values produce an error.
+Prepared rate chambers retain these as `loop`, and concentration regression
+chambers retain the loop number derived from each measurement phase. These
+identifiers are available for later matching; background correction is not
+implemented yet.
 
 The result contains `located`, `metadata`, `experimental`, `chambers`, and
 `regression`. The regression result contains `regression_points`,

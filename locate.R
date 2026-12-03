@@ -5,7 +5,7 @@
 #' concentration data requires `chamber`, `chamber_notes`, `www_g`, `tww_g`,
 #' `resp_vol_ml`, `ch_vol_ml`, `datetime`, `phase`, and `o2`. Respiration rate
 #' data requires `chamber`, `chamber_notes`, `www_g`, `tww_g`, `resp_vol_ml`,
-#' `ch_vol_ml`, `datetime`, `time_sec`, `mo2`, `slope`, and `r2`.
+#' `ch_vol_ml`, `datetime`, `time_sec`, `loop`, `mo2`, `slope`, and `r2`.
 #'
 #' @param data A data frame whose column names will be searched.
 #' @param data_type Character string: `"concentration"` for oxygen
@@ -30,6 +30,7 @@ locate_columns <- function(data, data_type = c("concentration", "rate")) {
     datetime = "date.*time",
     time_sec = "time.*sec",
     phase = "^phase$",
+    loop = "^loop$",
     temp = "(?x)^amb[.\\s]+temp[.\\s]+n[^a-z0-9]*[12][.\\s]+
       (?:avg[.\\s]+temp[.\\s]+)?[^a-z0-9]*c[^a-z0-9]*$",
     o2 = "ch[.\\s]*\\d+[.\\s]+o2.*mgo2",
@@ -46,7 +47,9 @@ locate_columns <- function(data, data_type = c("concentration", "rate")) {
       ignore.case = TRUE, perl = TRUE
     )
 
-    if (nm %in% names(patterns)[1:9] && length(matches) > 1) {
+    if (nm %in% c("chamber", "chamber_notes", "www_g", "tww_g",
+                  "resp_vol_ml", "ch_vol_ml", "datetime", "time_sec",
+                  "phase", "loop") && length(matches) > 1) {
       stop(
         "Multiple columns matched ", nm, ": ",
         paste(names(data)[matches], collapse = ", "),
@@ -106,7 +109,7 @@ extract_chamber_numbers <- function(column_names) {
 #' Checks for required fields. Oxygen concentration input requires `chamber`,
 #' `chamber_notes`, `www_g`, `tww_g`, `resp_vol_ml`, `ch_vol_ml`, `datetime`,
 #' `phase`, and `o2`. Rate input requires `chamber`, `chamber_notes`, `www_g`,
-#' `tww_g`, `resp_vol_ml`, `ch_vol_ml`, `datetime`, `time_sec`, `mo2`,
+#' `tww_g`, `resp_vol_ml`, `ch_vol_ml`, `datetime`, `time_sec`, `loop`, `mo2`,
 #' `slope`, and `r2`.
 #'
 #' @param col_info List of located column positions and names.
@@ -124,7 +127,7 @@ validate_required_columns <- function(col_info, data_type) {
     common,
     switch(data_type,
       concentration = c("phase", "o2"),
-      rate = c("time_sec", "mo2", "slope", "r2")
+      rate = c("time_sec", "loop", "mo2", "slope", "r2")
     )
   )
 

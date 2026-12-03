@@ -150,7 +150,7 @@ testthat::test_that("pipeline prepares selected rate chambers", {
     www = c(100, NA), tww = c(80, NA),
     `Resp vol` = c(250, NA), `Chamber vol` = c(500, 500),
     DateTime = c("2023-07-26 09:00:00", "2023-07-26 09:00:01"),
-    `Time sec` = c(100, 101),
+    `Time sec` = c(100, 101), Loop = c(1, 2),
     `CH2 MO2` = c(2, 3), `CH1 MO2` = c(10, 11),
     `CH2 slope` = c(-3, -4), `CH1 slope` = c(-1, -2),
     `CH2 R2` = c(.7, .6), `CH1 R2` = c(.9, .8),
@@ -166,6 +166,7 @@ testthat::test_that("pipeline prepares selected rate chambers", {
   testthat::expect_identical(names(result$chambers), "CH1")
   testthat::expect_identical(result$metadata$id, "A")
   testthat::expect_equal(result$chambers$CH1$time_sec, c(0, 1))
+  testthat::expect_equal(result$chambers$CH1$loop, c(1, 2))
   testthat::expect_equal(result$chambers$CH1$raw_mo2_ch, c(1, 1.1))
 
   pipeline_result <- run_pipeline(
@@ -188,6 +189,10 @@ testthat::test_that("pipeline prepares selected rate chambers", {
     export_path = prefix
   )
   testthat::expect_true(file.exists(paste0(prefix, "_prepared.rds")))
+  testthat::expect_equal(readRDS(paste0(prefix, "_prepared.rds"))$results$
+                           chambers$CH1$loop, c(1, 2))
+  testthat::expect_equal(utils::read.csv(paste0(prefix, "_experimental.csv"))$Loop,
+                         c(1, 2))
   testthat::expect_false(file.exists(paste0(prefix, "_regression.rds")))
   testthat::expect_error(resume_regressions(paste0(prefix, "_prepared.rds")),
                          "Regression requires a concentration checkpoint")

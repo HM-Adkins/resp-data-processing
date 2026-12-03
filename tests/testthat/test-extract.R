@@ -56,7 +56,7 @@ testthat::test_that("rate measurements use the located chamber mapping", {
     `Resp vol` = c(250, NA), `Chamber vol` = c(500, 500),
     DateTime = as.POSIXct(c("2023-07-26 09:00:00", "2023-07-26 09:00:01"),
                           tz = "UTC"),
-    `Time sec` = c(100, 101),
+    `Time sec` = c(100, 101), Loop = c(" 1 ", "2"),
     `CH2 MO2` = c(2, 3), `CH1 MO2` = c(10, 11),
     `CH2 slope` = c(-3, -4), `CH1 slope` = c(-1, -2),
     `CH2 R2` = c(.7, .6), `CH1 R2` = c(.9, .8), check.names = FALSE
@@ -76,6 +76,31 @@ testthat::test_that("rate measurements use the located chamber mapping", {
   testthat::expect_equal(chambers$CH1$r2, c(.9, .8))
   testthat::expect_equal(chambers$CH1$raw_mo2_ch, c(1, 1.1))
   testthat::expect_equal(chambers$CH1$time_sec, c(0, 1))
+  testthat::expect_equal(experimental$Loop, c(1, 2))
+  testthat::expect_equal(chambers$CH1$loop, c(1, 2))
+  testthat::expect_equal(chambers$CH2$loop, c(1, 2))
+
+  invalid <- parts$time_series
+  invalid$Loop <- c("1", "M2")
+  testthat::expect_error(
+    extract_experimental_data(invalid, col_info, "rate",
+                              "2023-07-26 09:00:00",
+                              "2023-07-26 09:00:01", "UTC"),
+    "invalid loop values"
+  )
+  invalid$Loop <- c("", "1.5")
+  testthat::expect_error(
+    extract_experimental_data(invalid, col_info, "rate",
+                              "2023-07-26 09:00:00",
+                              "2023-07-26 09:00:01", "UTC"),
+    "invalid loop values"
+  )
+  invalid$Loop <- c("", NA)
+  missing_loops <- extract_experimental_data(
+    invalid, col_info, "rate", "2023-07-26 09:00:00",
+    "2023-07-26 09:00:01", "UTC"
+  )
+  testthat::expect_equal(missing_loops$Loop, c(NA_real_, NA_real_))
 
   selected <- select_chamber_subset(col_info, c(1, 2))
   selected_chambers <- build_chamber_list(

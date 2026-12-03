@@ -266,7 +266,7 @@ add_mo2 <- function(measure_stats, metadata) {
 #' Build a regression chamber list
 #'
 #' Organizes regression results into one data frame per chamber for subsequent
-#' correction and filtering steps.
+#' correction and filtering steps, preserving the measurement loop number.
 #'
 #' @param measure_stats A data frame returned by [add_mo2()].
 #' @param metadata A data frame returned by `extract$format_metadata()` for the
@@ -284,6 +284,7 @@ build_regression_chamber_list <- function(measure_stats, metadata) {
         chamber = .data$chamber,
         species = meta$species,
         id = meta$id,
+        loop = .data$loop,
         time = .data$time,
         avg_temp = .data$avg_temp,
         r2 = .data$r2,
