@@ -199,16 +199,6 @@ filter_phase <- function(data, phase_column, datetime_column) {
   list(data = data[keep, , drop = FALSE], origin = origin)
 }
 
-#' Calculate elapsed seconds from rate input
-rate_elapsed_seconds <- function(data, time_column) {
-  seconds <- suppressWarnings(as.numeric(as.character(data[[time_column]])))
-  if (any(!is.finite(seconds))) {
-    stop("Rate input contains invalid time-in-seconds values.", call. = FALSE)
-  }
-  seconds - seconds[1]
-}
-
-
 #' Extract the experimental time window
 #'
 #' Selects observations from start through end, inclusive. For concentration
@@ -241,9 +231,13 @@ extract_experimental_data <- function(data, located, data_type, start_time,
       experimental[[datetime_column]], phase_data$origin, units = "secs"
     ))
   } else {
-    seconds <- rate_elapsed_seconds(
-      experimental, located$names$time_sec
-    )
+    seconds <- suppressWarnings(as.numeric(as.character(
+      experimental[[located$names$time_sec]]
+    )))
+    if (any(!is.finite(seconds))) {
+      stop("Rate input contains invalid time-in-seconds values.", call. = FALSE)
+    }
+    seconds <- seconds - seconds[1]
   }
 
   experimental$time_sec <- seconds
@@ -267,16 +261,16 @@ average_ambient_temperature <- function(data, temperature_columns) {
   avg_temp
 }
 
-#' Find a chamber measurement column in the time-series data
-chamber_measurement <- function(data, located, chamber, field) {
-  position <- match(chamber[[field]], located$idx[[field]])
-  column <- located$names[[field]][position]
-  data[[column]]
-}
-
 #' Build one chamber data frame
 build_one_chamber <- function(data, descriptive_row, located, chamber,
                               avg_temp, data_type) {
+  fields <- if (data_type == "concentration") "o2" else c("mo2", "slope", "r2")
+  measurements <- setNames(lapply(fields, function(field) {
+    position <- match(chamber[[field]], located$idx[[field]])
+    column <- located$names[[field]][position]
+    data[[column]]
+  }), fields)
+
   result <- data.frame(
     experiment = descriptive_row$experiment,
     chamber = descriptive_row$chamber,
@@ -291,13 +285,13 @@ build_one_chamber <- function(data, descriptive_row, located, chamber,
 
   if (data_type == "concentration") {
     result$phase <- data[[located$names$phase]]
-    result$o2 <- chamber_measurement(data, located, chamber, "o2")
+    result$o2 <- measurements$o2
     return(result)
   }
 
-  result$r2 <- chamber_measurement(data, located, chamber, "r2")
-  result$slope <- chamber_measurement(data, located, chamber, "slope")
-  mo2 <- chamber_measurement(data, located, chamber, "mo2")
+  result$r2 <- measurements$r2
+  result$slope <- measurements$slope
+  mo2 <- measurements$mo2
   if (!is.numeric(mo2)) {
     stop("MO2 columns must be numeric.", call. = FALSE)
   }
