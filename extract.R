@@ -11,7 +11,7 @@ extract_descriptive_data <- function(data, located) {
     "chamber", "chamber_notes", "www_g", "tww_g",
     "resp_vol_ml", "ch_vol_ml"
   )
-  columns <- unlist(located$col_info$names[fields], use.names = FALSE)
+  columns <- unlist(located$names[fields], use.names = FALSE)
 
   list(
     descriptive = data[, columns, drop = FALSE],
@@ -46,10 +46,10 @@ parse_chamber_notes <- function(notes, id_delimiter) {
 #' Format descriptive chamber data
 #'
 #' Parses chamber numbers, species and IDs; converts measurements to numeric;
-#' calculates weights in kilograms; and orders rows by chamber.
+#' calculates weights in kilograms; and orders rows by measurement columns.
 #'
 #' @param data Descriptive data frame from [extract_descriptive_data()].
-#' @param located Result of `locate$match_chamber_columns()`.
+#' @param located Result of [locate_columns()] or [select_chamber_subset()].
 #' @param experiment Experiment identifier.
 #' @param id_delimiter Separator between species and ID in chamber notes.
 #' @returns A formatted data frame with one row per selected chamber.
@@ -82,14 +82,17 @@ format_descriptive_data <- function(data, located, experiment,
     values <- as.character(data[[field]])
     values[!is.na(values) & !nzchar(trimws(values))] <- NA_character_
     converted <- suppressWarnings(as.numeric(values))
+    if (any(!is.na(values) & !is.finite(converted))) {
+      stop("Invalid values in ", field, ".", call. = FALSE)
+    }
     data[[field]] <- converted
   }
 
   result <- data.frame(
     experiment = experiment,
     chamber = chamber,
-    species = species,
-    id = id,
+    species = notes$species,
+    id = notes$id,
     www_g = data$www_g,
     tww_g = data$tww_g,
     resp_vol_ml = data$resp_vol_ml,
@@ -117,14 +120,14 @@ format_descriptive_data <- function(data, located, experiment,
 #'
 #' @param data Time-series data frame, such as `time_series` from
 #'   [extract_descriptive_data()].
-#' @param located Result of `locate$match_chamber_columns()`.
+#' @param located Result of [locate_columns()] or [select_chamber_subset()].
 #' @param tz An Olson time-zone name, such as `"UTC"`.
 #' @param date_format Format of the input date-time strings, passed to
 #'   `as.POSIXct()`.
 #' @returns The input data frame with its date-time column parsed as POSIXct.
 #' @export
 format_time_series <- function(data, located, tz, date_format) {
-  column <- located$col_info$names$datetime
+  column <- located$names$datetime
   parsed <- suppressWarnings(as.POSIXct(
     as.character(data[[column]]),
     format = date_format,
@@ -236,7 +239,7 @@ extract_experimental_data <- function(data, located, data_type, start_time,
 
   if (data_type == "concentration") {
     phase_col <- located$names$phase
-    phase_data <- filter_complete_concentration_phases(
+    phase_data <- filter_phase(
       experimental, phase_col, datetime_column
     )
     experimental <- phase_data$data
@@ -290,7 +293,7 @@ average_ambient_temperature <- function(data, temperature_columns) {
 build_chamber_data_frame <- function(data, descriptive_row, located, chamber,
                                      avg_temp, data_type) {
   fields <- if (data_type == "concentration") "o2" else c("mo2", "slope", "r2")
-  measurements <- setNames(lapply(fields, function(field) {
+  measurements <- stats::setNames(lapply(fields, function(field) {
     position <- match(chamber[[field]], located$idx[[field]])
     column <- located$names[[field]][position]
     data[[column]]
