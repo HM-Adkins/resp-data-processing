@@ -12,8 +12,7 @@ extract_data <- function(data, located) {
     "chamber", "chamber_notes", "www_g", "tww_g",
     "resp_vol_ml", "ch_vol_ml"
   )
-  col_info <- if (is.null(located$col_info)) located else located$col_info
-  columns <- unlist(col_info$names[fields], use.names = FALSE)
+  columns <- unlist(located$names[fields], use.names = FALSE)
 
   list(
     descriptive = data[, columns, drop = FALSE],
@@ -58,8 +57,7 @@ convert_descriptive_numeric_fields <- function(data) {
 
 #' Format descriptive chamber data
 #'
-#' Formats chamber metadata. If chambers were selected, returns rows in the
-#' selected measurement-column order; otherwise retains metadata row order.
+#' Formats chamber metadata in the located measurement-column order.
 #'
 #' @param data Descriptive data frame from [extract_data()].
 #' @param located Result of [locate_columns()] or [select_chamber_subset()].
@@ -104,15 +102,12 @@ format_descriptive_data <- function(data, located, experiment,
     tww_kg = data$tww_g / 1000
   )
 
-  if (is.null(located$col_info)) {
-    return(result)
-  }
-
-  positions <- match(located$chamber_numbers, result$chamber)
+  chamber_numbers <- as.integer(names(located$chambers))
+  positions <- match(chamber_numbers, result$chamber)
   if (anyNA(positions)) {
     stop(
       "Missing metadata for chamber(s): ",
-      paste(located$chamber_numbers[is.na(positions)], collapse = ", "),
+      paste(chamber_numbers[is.na(positions)], collapse = ", "),
       call. = FALSE
     )
   }
@@ -134,8 +129,7 @@ format_descriptive_data <- function(data, located, experiment,
 #' @returns The input data frame with its date-time column parsed as POSIXct.
 #' @export
 format_time_series <- function(data, located, tz, date_format) {
-  col_info <- if (is.null(located$col_info)) located else located$col_info
-  column <- col_info$names$datetime
+  column <- located$names$datetime
   parsed <- suppressWarnings(as.POSIXct(
     as.character(data[[column]]),
     format = date_format,
@@ -239,14 +233,13 @@ rate_elapsed_seconds <- function(data, time_column) {
 extract_experimental_data <- function(data, located, data_type, start_time,
                                       end_time, tz) {
   data_type <- match.arg(data_type, c("concentration", "rate"))
-  col_info <- if (is.null(located$col_info)) located else located$col_info
-  datetime_column <- col_info$names$datetime
+  datetime_column <- located$names$datetime
   experimental <- filter_time_window(
     data, datetime_column, start_time, end_time, tz
   )
 
   if (data_type == "concentration") {
-    phase_col <- col_info$names$phase
+    phase_col <- located$names$phase
     phase_data <- filter_complete_concentration_phases(
       experimental, phase_col, datetime_column
     )
@@ -256,7 +249,7 @@ extract_experimental_data <- function(data, located, data_type, start_time,
     ))
   } else {
     seconds <- rate_elapsed_seconds(
-      experimental, col_info$names$time_sec
+      experimental, located$names$time_sec
     )
   }
 
@@ -281,15 +274,26 @@ average_ambient_temperature <- function(data, temperature_columns) {
   avg_temp
 }
 
+#' Find a chamber measurement column in the time-series data
+chamber_measurement <- function(data, located, chamber, field) {
+  position <- match(chamber[[field]], located$idx[[field]])
+  column <- located$names[[field]][position]
+  if (length(column) != 1L || is.na(column) || !column %in% names(data)) {
+    stop("Missing ", field, " measurement column in time-series data.",
+         call. = FALSE)
+  }
+  data[[column]]
+}
+
 #' Build one chamber data frame
-build_one_chamber <- function(data, descriptive_row, located, index,
+build_one_chamber <- function(data, descriptive_row, located, chamber,
                               avg_temp, data_type) {
   result <- data.frame(
     experiment = descriptive_row$experiment,
     chamber = descriptive_row$chamber,
     species = descriptive_row$species,
     id = descriptive_row$id,
-    datetime = data[[located$col_info$names$datetime]],
+    datetime = data[[located$names$datetime]],
     time_sec = data$time_sec,
     time_hour = data$time_hour,
     time = data$time_hour,
@@ -297,14 +301,14 @@ build_one_chamber <- function(data, descriptive_row, located, index,
   )
 
   if (data_type == "concentration") {
-    result$phase <- data[[located$col_info$names$phase]]
-    result$o2 <- data[[located$columns$o2[index]]]
+    result$phase <- data[[located$names$phase]]
+    result$o2 <- chamber_measurement(data, located, chamber, "o2")
     return(result)
   }
 
-  result$r2 <- data[[located$columns$r2[index]]]
-  result$slope <- data[[located$columns$slope[index]]]
-  mo2 <- data[[located$columns$mo2[index]]]
+  result$r2 <- chamber_measurement(data, located, chamber, "r2")
+  result$slope <- chamber_measurement(data, located, chamber, "slope")
+  mo2 <- chamber_measurement(data, located, chamber, "mo2")
   if (!is.numeric(mo2)) {
     stop("MO2 columns must be numeric.", call. = FALSE)
   }
@@ -337,49 +341,34 @@ build_chamber_list <- function(data, descriptive_data, located, data_type) {
   } else {
     c("mo2", "slope", "r2")
   }
-  if (is.null(located$col_info)) {
-    col_info <- located
-    chambers <- col_info$chambers
-    if (is.null(chambers) || any(!vapply(chambers, function(chamber) {
-      all(fields %in% names(chamber))
-    }, logical(1)))) {
-      stop("Located columns do not match data_type.", call. = FALSE)
-    }
-    columns <- lapply(fields, function(field) {
-      indices <- vapply(chambers, `[[`, integer(1), field)
-      col_info$names[[field]][match(indices, col_info$idx[[field]])]
-    })
-    located <- list(
-      col_info = col_info,
-      chamber_numbers = as.integer(names(chambers)),
-      columns = setNames(columns, fields)
-    )
-  }
-  if (!all(fields %in% names(located$columns))) {
+  if (is.null(located$chambers) || any(!vapply(located$chambers, function(chamber) {
+    all(fields %in% names(chamber))
+  }, logical(1)))) {
     stop("Located columns do not match data_type.", call. = FALSE)
   }
 
-  positions <- match(located$chamber_numbers, descriptive_data$chamber)
+  chamber_numbers <- as.integer(names(located$chambers))
+  positions <- match(chamber_numbers, descriptive_data$chamber)
   if (anyNA(positions) || anyDuplicated(descriptive_data$chamber)) {
     stop("Descriptive data must contain exactly one row for each chamber.",
          call. = FALSE)
   }
 
   avg_temp <- average_ambient_temperature(
-    data, located$col_info$names$temp
+    data, located$names$temp
   )
 
-  chambers <- lapply(seq_along(located$chamber_numbers), function(i) {
+  chambers <- lapply(seq_along(located$chambers), function(i) {
     build_one_chamber(
       data,
       descriptive_data[positions[i], , drop = FALSE],
       located,
-      i,
+      located$chambers[[i]],
       avg_temp,
       data_type
     )
   })
 
-  names(chambers) <- paste0("CH", located$chamber_numbers)
+  names(chambers) <- paste0("CH", chamber_numbers)
   chambers
 }

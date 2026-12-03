@@ -26,10 +26,10 @@ testthat::test_that("rate chamber order is checked before optional selection", {
     list(mo2 = 9L, slope = 11L, r2 = 13L)
   )
   selected <- select_chamber_subset(col_info, "rate", c(1, 2))
-  testthat::expect_identical(selected$chamber_numbers, c(2L, 1L))
-  testthat::expect_identical(selected$columns$slope, c("CH2 slope", "CH1 slope"))
+  testthat::expect_identical(selected, col_info)
   testthat::expect_identical(
-    select_chamber_subset(col_info, "rate", 1)$chamber_numbers, 1L
+    select_chamber_subset(col_info, "rate", 1)$chambers,
+    col_info$chambers["1"]
   )
 
   out_of_order <- data[, c(
@@ -56,9 +56,14 @@ testthat::test_that("concentration columns map original positions by chamber", {
     "3" = list(o2 = 9L), "1" = list(o2 = 10L)
   ))
   testthat::expect_identical(
-    select_chamber_subset(info, "concentration", c(1, 3))$chamber_numbers,
-    c(3L, 1L)
+    names(select_chamber_subset(info, "concentration", c(1, 3))$chambers),
+    c("3", "1")
   )
+  single <- select_chamber_subset(info, "concentration", 1)
+  testthat::expect_identical(names(single), names(info))
+  testthat::expect_identical(single$idx, info$idx)
+  testthat::expect_identical(single$names, info$names)
+  testthat::expect_identical(single$chambers, info$chambers["1"])
   testthat::expect_error(select_chamber_subset(info, "concentration", 2),
                          "Missing measurement columns for chambers: 2")
   data$`CH1 O2 mgO2 extra` <- 2

@@ -22,7 +22,7 @@ testthat::test_that("extraction accepts all chambers or a subset in input order"
   col_info <- locate_columns(data, "concentration")
   subset <- select_chamber_subset(col_info, "concentration", c(1, 3))
 
-  testthat::expect_identical(subset$chamber_numbers, c(3L, 1L))
+  testthat::expect_identical(names(subset$chambers), c("3", "1"))
   for (located in list(col_info, subset)) {
     parts <- extract_data(data, located)
     testthat::expect_identical(parts$descriptive$`Chamber notes`,
@@ -43,7 +43,7 @@ testthat::test_that("extraction accepts all chambers or a subset in input order"
     if (identical(located, subset)) {
       testthat::expect_identical(desc$chamber, c(3L, 1L))
     } else {
-      testthat::expect_identical(desc$chamber, c(1L, 2L, 3L))
+      testthat::expect_identical(desc$chamber, c(3L, 1L, 2L))
     }
   }
 })
@@ -66,8 +66,9 @@ testthat::test_that("rate measurements use the located chamber mapping", {
     experiment = 1, chamber = c(1L, 2L), species = c("Fish", "Control"),
     id = c("A", "Control"), www_kg = c(.1, NA_real_)
   )
+  parts <- extract_data(data, col_info)
   experimental <- extract_experimental_data(
-    data, col_info, "rate", "2023-07-26 09:00:00",
+    parts$time_series, col_info, "rate", "2023-07-26 09:00:00",
     "2023-07-26 09:00:01", "UTC"
   )
   chambers <- build_chamber_list(experimental, desc, col_info, "rate")
@@ -87,6 +88,16 @@ testthat::test_that("rate measurements use the located chamber mapping", {
   testthat::expect_equal(selected_chambers$CH2$slope, c(-3, -4))
   testthat::expect_equal(selected_chambers$CH1$r2, c(.9, .8))
 
+  selected <- select_chamber_subset(col_info, "rate", 1)
+  one <- build_chamber_list(experimental, desc, selected, "rate")
+  testthat::expect_identical(names(one), "CH1")
+  testthat::expect_equal(one$CH1$raw_mo2_ch, c(1, 1.1))
+  testthat::expect_error(
+    build_chamber_list(experimental[, names(experimental) != "CH1 slope"],
+                       desc, selected, "rate"),
+    "Missing slope measurement column"
+  )
+
   testthat::expect_error(
     build_chamber_list(experimental, desc, col_info, "concentration"),
     "do not match data_type"
@@ -99,9 +110,10 @@ testthat::test_that("concentration window accepts either locator result", {
     DateTime = start + 0:301,
     Phase = c("F1", rep("M1", 300), "F2")
   )
-  col_info <- list(names = list(datetime = "DateTime", phase = "Phase"))
-  subset <- list(col_info = col_info, chamber_numbers = 1L,
-                 columns = list(o2 = "CH1 O2 mgO2"))
+  col_info <- list(names = list(datetime = "DateTime", phase = "Phase"),
+                   chambers = list("1" = list(o2 = 3L),
+                                   "2" = list(o2 = 4L)))
+  subset <- select_chamber_subset(col_info, "concentration", 1)
   outputs <- lapply(list(col_info, subset), function(located) {
     extract_experimental_data(data, located, "concentration",
                               "2023-07-26 09:00:00",

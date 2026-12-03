@@ -144,8 +144,8 @@ validate_column_order <- function(extracted_chambers) {
 #'   for oxygen concentration observations or `"rate"` for respiration rate
 #'   data. Determines which columns are required.
 #' @param chamber_numbers Chamber numbers to include.
-#' @returns A list containing `col_info`, selected `chamber_numbers`, and
-#'   selected measurement `columns`.
+#' @returns The input list with `chambers` restricted to the selected
+#'   chambers. `idx` and `names` still describe the original input data.
 #' @export
 select_chamber_subset <- function(col_info, data_type, chamber_numbers) {
   data_type <- match.arg(data_type, c("concentration", "rate"))
@@ -166,15 +166,8 @@ select_chamber_subset <- function(col_info, data_type, chamber_numbers) {
     stop("Missing measurement columns for chambers: ",
          paste(missing, collapse = ", "), call. = FALSE)
   }
-  chambers <- chambers[names(chambers) %in% as.character(chamber_numbers)]
-  columns <- lapply(fields, function(field) {
-    positions <- vapply(chambers, `[[`, integer(1), field)
-    col_info$names[[field]][match(positions, col_info$idx[[field]])]
-  })
-
-  list(
-    col_info = col_info,
-    chamber_numbers = as.integer(names(chambers)),
-    columns = setNames(columns, fields)
-  )
+  col_info$chambers <- chambers[
+    names(chambers) %in% as.character(chamber_numbers)
+  ]
+  col_info
 }
