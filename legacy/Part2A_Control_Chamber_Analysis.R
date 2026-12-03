@@ -152,7 +152,7 @@ process_control_chambers <- function(
   if (verbose) cat("[1] Analyzing control chamber(s)...\n")
   control_analysis <- analyze_control_chamber(
     part1_results$chamber_list,
-    part1_results$descriptive_data,
+    part1_results$metadata_data,
     control_r2_threshold
   )
   

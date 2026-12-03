@@ -14,17 +14,17 @@ flag_part1_quality <- function(part1_results, r2_threshold, verbose = TRUE) {
     stop("part1_results must be a list of results from Part 1.")
   }
   chambers <- part1_results$chamber_list
-  desc <- part1_results$descriptive_data
+  desc <- part1_results$metadata_data
   if (!is.list(chambers) || !is.data.frame(desc) ||
         length(chambers) != nrow(desc) || length(chambers) == 0L) {
-    stop("Part 1 results must contain a chamber list aligned with descriptive data.")
+    stop("Part 1 results must contain a chamber list aligned with metadata data.")
   }
   required_desc <- c("experiment", "chamber", "species", "id")
   if (!all(required_desc %in% names(desc))) {
-    stop("Part 1 descriptive data is missing chamber identification columns.")
+    stop("Part 1 metadata data is missing chamber identification columns.")
   }
   if (anyNA(desc$chamber) || anyNA(desc$id) || anyDuplicated(desc$chamber)) {
-    stop("Part 1 descriptive data must identify each chamber exactly once.")
+    stop("Part 1 metadata data must identify each chamber exactly once.")
   }
 
   summaries <- vector("list", length(chambers))
@@ -38,7 +38,7 @@ flag_part1_quality <- function(part1_results, r2_threshold, verbose = TRUE) {
     if (anyNA(chamber$chamber) || anyNA(chamber$id) ||
           any(chamber$chamber != desc$chamber[i]) ||
           any(as.character(chamber$id) != as.character(desc$id[i]))) {
-      stop("Chamber ", i, " does not match its descriptive data row.")
+      stop("Chamber ", i, " does not match its metadata data row.")
     }
     if (any(!is.finite(chamber$r2) & !is.na(chamber$r2))) {
       stop("Chamber ", i, " contains non-finite R2 values.")
@@ -233,7 +233,7 @@ process_part3_quality_control <- function(
   if (verbose) cat("[3.1] Filtering data...\n")
   results <- apply_quality_filters(
     part2_results$corrected_chambers,
-    part1_results$descriptive_data,
+    part1_results$metadata_data,
     r2_threshold,
     verbose
   )

@@ -53,7 +53,7 @@ testthat::test_that("raw chamber selection rejects missing chamber numbers", {
 testthat::test_that("raw Part 1 checkpoints round-trip", {
   path <- tempfile(fileext = ".rds")
   on.exit(unlink(path), add = TRUE)
-  results <- list(chamber_list = list(), descriptive_data = data.frame())
+  results <- list(chamber_list = list(), metadata_data = data.frame())
 
   save_raw_checkpoint(results, path)
 

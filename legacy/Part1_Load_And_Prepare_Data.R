@@ -1,8 +1,8 @@
 #!/usr/bin/env Rscript
 
 
-# 1.1 Extract descriptive metadata
-extract_descriptive_data <- function(
+# 1.1 Extract metadata metadata
+extract_metadata_data <- function(
   raw_data,
   col_info,
   experiment,
@@ -23,7 +23,7 @@ extract_descriptive_data <- function(
   }
 
   chamber_notes_col <- col_info$names$chamber_notes
-  descriptive_cols <- unlist(
+  metadata_cols <- unlist(
     col_info$names[c(
       "chamber", "www_g", "resp_vol_ml", "chamber_notes",
       "tww_g", "ch_vol_ml"
@@ -31,7 +31,7 @@ extract_descriptive_data <- function(
     use.names = FALSE
   )
   desc <- raw_data %>%
-    select(all_of(descriptive_cols)) %>%
+    select(all_of(metadata_cols)) %>%
     filter(!is.na(.data[[chamber_notes_col]]), .data[[chamber_notes_col]] != "")
   if (nrow(desc) == 0L) stop("No chamber metadata rows were found.")
   rename_map <- c(
@@ -63,7 +63,7 @@ extract_descriptive_data <- function(
   chamber <- as.integer(str_extract(as.character(desc$chamber), "\\d+"))
   if (anyNA(chamber)) {
     stop(
-      "Invalid chamber number(s) in descriptive data row(s): ",
+      "Invalid chamber number(s) in metadata data row(s): ",
       paste(which(is.na(chamber)), collapse = ", ")
     )
   }
@@ -79,7 +79,7 @@ extract_descriptive_data <- function(
     invalid <- which(!is.na(values) & is.na(converted))
     if (length(invalid) > 0L) {
       stop(
-        "Non-numeric ", field, " value(s) in descriptive row(s): ",
+        "Non-numeric ", field, " value(s) in metadata row(s): ",
         paste(invalid, collapse = ", ")
       )
     }
@@ -399,7 +399,7 @@ process_part1_data_loading <- function(
   ))
 
   if (verbose) cat("[1.1] Extracting metadata...\n")
-  desc_data <- extract_descriptive_data(
+  desc_data <- extract_metadata_data(
     raw_data, col_info, experiment, id_delimiter, verbose
   )
 
@@ -448,7 +448,7 @@ process_part1_data_loading <- function(
 
   list(
     raw_data = raw_data,
-    descriptive_data = desc_data,
+    metadata_data = desc_data,
     time_series = time_series,
     chamber_list = chamber_list,
     col_info = lapply(col_info_resp, function(fields) {

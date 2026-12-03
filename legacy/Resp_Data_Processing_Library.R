@@ -173,7 +173,7 @@ export_results <- function(results, export_path, verbose = TRUE) {
 
   # Excel workbook
   sheets <- list(
-    descriptive_data = results$descriptive_data,
+    metadata_data = results$metadata_data,
     control_analysis = results$control_analysis$regression,
     control_chambers = ctrl_combined,
     control_mean = results$control_analysis$data,
@@ -184,7 +184,7 @@ export_results <- function(results, export_path, verbose = TRUE) {
     config = config_df
   )
 
-  data_summary <- results$descriptive_data %>%
+  data_summary <- results$metadata_data %>%
     left_join(
       results$sample_sizes %>%
         select(experiment, chamber, species, id, n_raw:pct_retained),
@@ -281,7 +281,7 @@ process_respiration_data <- function(
 
   # Compile results
   results <- list(
-    descriptive_data = part1$descriptive_data,
+    metadata_data = part1$metadata_data,
     raw_data = part1$raw_data,
     all_respiration_data = part1$time_series$all,
     acclimation_data = part1$time_series$acclimation,

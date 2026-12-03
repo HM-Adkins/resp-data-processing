@@ -113,7 +113,7 @@ process_background_correction <- function(
   corrected_chambers <- correct_background(
     part1_results$chamber_list,
     control_analysis,
-    part1_results$descriptive_data
+    part1_results$metadata_data
   )
   
   if (generate_correction_plot && !is.null(export_path)) {
@@ -121,7 +121,7 @@ process_background_correction <- function(
     plot_background_correction(
       corrected_chambers,
       control_analysis,
-      part1_results$descriptive_data,
+      part1_results$metadata_data,
       plot_title_prefix,
       paste0(export_path, "_correction_plots.pdf")
     )

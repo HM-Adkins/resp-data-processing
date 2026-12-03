@@ -41,7 +41,7 @@ testthat::test_that("metadata uses the explicit experiment and checks chamber no
   )
 
   testthat::expect_no_message(
-    desc <- extract_descriptive_data(raw, part1_col_info, 123, verbose = FALSE)
+    desc <- extract_metadata_data(raw, part1_col_info, 123, verbose = FALSE)
   )
   testthat::expect_equal(desc$experiment, c(123L, 123L))
   testthat::expect_equal(desc$species, c("Fish", "Control"))
@@ -52,7 +52,7 @@ testthat::test_that("metadata uses the explicit experiment and checks chamber no
 
   raw$`Chamber notes`[1] <- "missing delimiter"
   testthat::expect_error(
-    extract_descriptive_data(raw, part1_col_info, 123, verbose = FALSE),
+    extract_metadata_data(raw, part1_col_info, 123, verbose = FALSE),
     "Could not parse species and ID"
   )
 })
@@ -75,7 +75,7 @@ testthat::test_that("tissue wet weight is identified using the tww abbreviation"
     validate_columns(info, c("datetime", "slope")),
     "Missing required columns: datetime, slope"
   )
-  desc <- extract_descriptive_data(input, info, experiment = 1, verbose = FALSE)
+  desc <- extract_metadata_data(input, info, experiment = 1, verbose = FALSE)
   testthat::expect_equal(desc$tww_g, 80)
   testthat::expect_equal(desc$tww_kg, 0.08)
 })

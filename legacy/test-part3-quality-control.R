@@ -39,7 +39,7 @@ make_part1 <- function() {
   control <- chamber(2, c(0.8, 0.9, NA, 0.6))
   control$slope <- c(-0.2, -0.3, -0.4, -0.5)
   list(
-    descriptive_data = desc,
+    metadata_data = desc,
     chamber_list = list(chamber(1, c(0.89, 0.9, NA, 0.95)), control),
     metadata = list(file_path = "example.csv")
   )
@@ -64,7 +64,7 @@ testthat::test_that("Part 1 quality checks flag every row without altering input
     flagged$r2_quality <- NULL
     testthat::expect_identical(flagged, part1$chamber_list[[i]])
   }
-  testthat::expect_identical(qc$part1_results$descriptive_data, original$descriptive_data)
+  testthat::expect_identical(qc$part1_results$metadata_data, original$metadata_data)
 })
 
 testthat::test_that("quality flags do not change control or correction calculations", {

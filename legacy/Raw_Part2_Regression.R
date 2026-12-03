@@ -293,7 +293,7 @@ build_raw_part1_results <- function(
 
   list(
     raw_data = raw_data,
-    descriptive_data = desc_data,
+    metadata_data = desc_data,
     time_series = time_series,
     chamber_list = chamber_list,
     col_info = col_info,
@@ -342,7 +342,7 @@ process_raw_part2 <- function(
       experiment_end_time = raw_part1$metadata$experiment_end
     )
     part1_results$metadata["bin_size"] <- list(bin_size)
-    control_idx <- which(part1_results$descriptive_data$id == "Control")
+    control_idx <- which(part1_results$metadata_data$id == "Control")
     missing_controls <- vapply(control_idx, function(i) {
       chamber <- part1_results$chamber_list[[i]]
       !any(is.finite(chamber$slope) & is.finite(chamber$r2))
@@ -350,7 +350,7 @@ process_raw_part2 <- function(
     if (any(missing_controls)) {
       warning(
         "No usable regressions for control chamber(s): ",
-        paste(part1_results$descriptive_data$chamber[control_idx[missing_controls]],
+        paste(part1_results$metadata_data$chamber[control_idx[missing_controls]],
               collapse = ", "),
         ". Main Part 2A treats insufficient control data as negligible background; ",
         "inspect these results before background correction.",
