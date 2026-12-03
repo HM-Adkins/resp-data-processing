@@ -24,10 +24,10 @@ testthat::test_that("extraction accepts all chambers or a subset in input order"
 
   testthat::expect_identical(names(subset$chambers), c("3", "1"))
   for (located in list(col_info, subset)) {
-    parts <- extract_descriptive_data(data, located)
-    testthat::expect_identical(parts$descriptive$`Chamber notes`,
+    parts <- extract_data(data, located)
+    testthat::expect_identical(parts$metadata$`Chamber notes`,
                                data$`Chamber notes`)
-    desc <- format_descriptive_data(parts$descriptive, located, experiment = 1)
+    desc <- format_metadata(parts$metadata, located, experiment = 1)
     series <- format_time_series(parts$time_series, located, "UTC",
                                  "%Y-%m-%d %H:%M:%S")
     series$time_sec <- 0:2
@@ -62,8 +62,8 @@ testthat::test_that("rate measurements use the located chamber mapping", {
     `CH2 R2` = c(.7, .6), `CH1 R2` = c(.9, .8), check.names = FALSE
   )
   col_info <- locate_columns(data, "rate")
-  parts <- extract_descriptive_data(data, col_info)
-  desc <- format_descriptive_data(parts$descriptive, col_info, experiment = 1)
+  parts <- extract_data(data, col_info)
+  desc <- format_metadata(parts$metadata, col_info, experiment = 1)
   experimental <- extract_experimental_data(
     parts$time_series, col_info, "rate", "2023-07-26 09:00:00",
     "2023-07-26 09:00:01", "UTC"
@@ -86,8 +86,8 @@ testthat::test_that("rate measurements use the located chamber mapping", {
   testthat::expect_equal(selected_chambers$CH1$r2, c(.9, .8))
 
   selected <- select_chamber_subset(col_info, 1)
-  selected_desc <- format_descriptive_data(
-    parts$descriptive, selected, experiment = 1
+  selected_desc <- format_metadata(
+    parts$metadata, selected, experiment = 1
   )
   one <- build_chamber_list(experimental, selected_desc, selected, "rate")
   testthat::expect_identical(names(one), "CH1")
@@ -111,9 +111,9 @@ testthat::test_that("metadata numeric conversion handles blanks and rejects inva
     check.names = FALSE
   )
   located <- locate_columns(data, "concentration")
-  descriptive <- extract_descriptive_data(data, located)$descriptive
+  metadata <- extract_data(data, located)$metadata
   testthat::expect_no_warning(
-    formatted <- format_descriptive_data(descriptive, located, experiment = 1)
+    formatted <- format_metadata(metadata, located, experiment = 1)
   )
   testthat::expect_identical(formatted$species, c("Control", "Fish"))
   testthat::expect_identical(formatted$id, c("Control", "A-1"))
@@ -122,12 +122,19 @@ testthat::test_that("metadata numeric conversion handles blanks and rejects inva
   testthat::expect_identical(formatted$tww_g[1], NA_real_)
   testthat::expect_identical(formatted$resp_vol_ml[1], NA_real_)
 
-  descriptive$www[1] <- "bad"
-  testthat::expect_error(format_descriptive_data(descriptive, located, 1),
+  metadata$www[1] <- "bad"
+  testthat::expect_error(format_metadata(metadata, located, 1),
                          "Invalid values in www_g")
-  descriptive$www[1] <- "Inf"
-  testthat::expect_error(format_descriptive_data(descriptive, located, 1),
+  metadata$www[1] <- "Inf"
+  testthat::expect_error(format_metadata(metadata, located, 1),
                          "Invalid values in www_g")
+
+  metadata$www[1] <- "100"
+  for (label in c("unknown", NA_character_)) {
+    metadata$Chamber[1] <- label
+    testthat::expect_error(format_metadata(metadata, located, 1),
+                           "Each metadata row must identify a chamber")
+  }
 })
 
 testthat::test_that("concentration window accepts either locator result", {
@@ -147,7 +154,7 @@ testthat::test_that("concentration window accepts either locator result", {
   col_info <- locate_columns(data, "concentration")
   subset <- select_chamber_subset(col_info, 1)
   outputs <- lapply(list(col_info, subset), function(located) {
-    series <- extract_descriptive_data(data, located)$time_series
+    series <- extract_data(data, located)$time_series
     extract_experimental_data(series, located, "concentration",
                               "2023-07-26 09:00:00",
                               "2023-07-26 09:05:01", "UTC")

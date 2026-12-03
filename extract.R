@@ -389,7 +389,7 @@ build_chamber_list <- function(data, metadata, located, data_type) {
   chambers <- lapply(seq_along(located$chambers), function(i) {
     build_chamber_data_frame(
       data,
-      metadata_data[i, , drop = FALSE],
+      metadata[i, , drop = FALSE],
       located,
       located$chambers[[i]],
       avg_temp,

@@ -1,4 +1,22 @@
-box::use(../../pipeline[prepare_data])
+pipeline_candidates <- c(
+  "pipeline.R", file.path("..", "pipeline.R"),
+  file.path("..", "..", "pipeline.R")
+)
+pipeline_path <- pipeline_candidates[file.exists(pipeline_candidates)][1]
+if (is.na(pipeline_path)) stop("Could not locate pipeline.R.")
+pipeline_env <- new.env(parent = baseenv())
+source(file.path(dirname(pipeline_path), "locate.R"), local = pipeline_env)
+source(file.path(dirname(pipeline_path), "extract.R"), local = pipeline_env)
+
+# Load only the function while pipeline.R contains a temporary example.
+expressions <- parse(pipeline_path)
+definitions <- Filter(function(expr) {
+  is.call(expr) && identical(expr[[1]], as.name("<-")) &&
+    identical(expr[[2]], as.name("prepare_data"))
+}, as.list(expressions))
+if (length(definitions) != 1L) stop("Expected one prepare_data definition.")
+eval(definitions[[1]], envir = pipeline_env)
+prepare_data <- pipeline_env$prepare_data
 
 testthat::test_that("pipeline prepares concentration data in measurement order", {
   start <- as.POSIXct("2023-07-26 09:00:00", tz = "UTC")
@@ -20,7 +38,7 @@ testthat::test_that("pipeline prepares concentration data in measurement order",
   )
 
   testthat::expect_identical(names(result$chambers), c("CH2", "CH1"))
-  testthat::expect_identical(result$descriptive$chamber, c(2L, 1L))
+  testthat::expect_identical(result$metadata$chamber, c(2L, 1L))
   testthat::expect_equal(nrow(result$experimental), 301L)
   testthat::expect_equal(tail(result$chambers$CH1$time_sec, 1), 300)
   testthat::expect_equal(result$chambers$CH2$o2, rep(2, 301))
@@ -47,7 +65,7 @@ testthat::test_that("pipeline prepares selected rate chambers", {
 
   testthat::expect_identical(names(result$located$chambers), "1")
   testthat::expect_identical(names(result$chambers), "CH1")
-  testthat::expect_identical(result$descriptive$id, "A")
+  testthat::expect_identical(result$metadata$id, "A")
   testthat::expect_equal(result$chambers$CH1$time_sec, c(0, 1))
   testthat::expect_equal(result$chambers$CH1$raw_mo2_ch, c(1, 1.1))
 })
