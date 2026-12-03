@@ -5,8 +5,10 @@
 #' Incomplete bins and observations with missing or non-finite values are
 #' excluded with a warning.
 #'
-#' @param chambers Concentration chamber list from `extract$build_chamber_list()`.
-#' @param bin_size Number of observations per bin, or `NULL` for unbinned data.
+#' @param chambers List of concentration data frames from
+#'   `extract$build_chamber_list()`.
+#' @param bin_size Positive whole number of observations per bin, or `NULL`
+#'   for unbinned data.
 #' @returns A data frame of regression points by chamber and phase.
 #' @export
 prepare_regression_points <- function(chambers, bin_size = NULL) {
@@ -62,7 +64,11 @@ prepare_regression_points <- function(chambers, bin_size = NULL) {
       losses$excluded, " invalid observation(s), ",
       losses$discarded, " observation(s) in incomplete bins"
     )
-    warning(paste(details, collapse = "; "), call. = FALSE)
+    warning(
+      if (is.null(bin_size)) "Unbinned regression: " else
+        paste0("Bin size ", bin_size, ": "),
+      paste(details, collapse = "; "), call. = FALSE
+    )
   }
 
   points <- points |>
@@ -74,20 +80,29 @@ prepare_regression_points <- function(chambers, bin_size = NULL) {
     dplyr::arrange(.data$chamber, .data$phase, .data$time_sec)
 
   if (!is.null(bin_size)) {
-    points <- points |>
-      dplyr::group_by(.data$chamber, .data$phase) |>
-      dplyr::mutate(bin = (dplyr::row_number() - 1) %/% bin_size + 1) |>
-      dplyr::group_by(.data$chamber, .data$phase, .data$bin) |>
-      dplyr::filter(dplyr::n() == bin_size) |>
-      dplyr::summarise(
-        time_sec = mean(.data$time_sec),
-        time_hour = mean(.data$time_hour),
-        o2 = mean(.data$o2),
-        .groups = "drop"
-      )
+    points <- bin_regression_points(points, bin_size)
   }
 
   points
+}
+
+#' Average complete bins of regression points
+#'
+#' @param points Data frame of valid, time-ordered measurement points.
+#' @param bin_size Positive whole number of observations per bin.
+#' @returns A data frame of averaged points for complete bins.
+bin_regression_points <- function(points, bin_size) {
+  points |>
+    dplyr::group_by(.data$chamber, .data$phase) |>
+    dplyr::mutate(bin = (dplyr::row_number() - 1) %/% bin_size + 1) |>
+    dplyr::group_by(.data$chamber, .data$phase, .data$bin) |>
+    dplyr::filter(dplyr::n() == bin_size) |>
+    dplyr::summarise(
+      time_sec = mean(.data$time_sec),
+      time_hour = mean(.data$time_hour),
+      o2 = mean(.data$o2),
+      .groups = "drop"
+    )
 }
 
 
@@ -98,8 +113,8 @@ prepare_regression_points <- function(chambers, bin_size = NULL) {
 #' statistics. At least three points and two distinct times are required
 #' for a regression.
 #'
-#' @param points Data returned by [prepare_regression_points()].
-#' @param chambers Original concentration chamber list.
+#' @param points Data frame returned by [prepare_regression_points()].
+#' @param chambers List of concentration data frames used to prepare `points`.
 #' @returns A data frame of chamber-phase regression statistics.
 #' @export
 summarise_regression_points <- function(points, chambers) {
@@ -169,18 +184,20 @@ summarise_regression_points <- function(points, chambers) {
 #'
 #' Uses regression slopes and chamber metadata to calculate oxygen consumption.
 #' Experimental chambers use respiration volume and whole wet weight; controls
-#' use chamber volume and retain a per-chamber rate.
+#' use chamber volume and retain a per-chamber rate. The measurements needed
+#' for each chamber must be present and positive.
 #'
-#' @param measure_stats Data returned by [summarise_regression_points()].
-#' @param descriptive_data Data returned by `extract$format_descriptive_data()`.
+#' @param measure_stats Data frame returned by [summarise_regression_points()].
+#' @param metadata Data frame returned by `extract$format_metadata()` for the
+#'   same chambers.
 #' @returns Regression statistics with `phase`, `loop`, and MO2 columns.
 #' @export
-add_mo2 <- function(measure_stats, descriptive_data) {
-  if (anyDuplicated(descriptive_data$chamber)) {
-    stop("Descriptive data contains duplicate chambers.", call. = FALSE)
+add_mo2 <- function(measure_stats, metadata) {
+  if (anyDuplicated(metadata$chamber)) {
+    stop("Metadata contains duplicate chambers.", call. = FALSE)
   }
 
-  missing <- setdiff(unique(measure_stats$chamber), descriptive_data$chamber)
+  missing <- setdiff(unique(measure_stats$chamber), metadata$chamber)
   if (length(missing) > 0) {
     stop(
       "Missing metadata for chamber(s): ", paste(missing, collapse = ", "),
@@ -189,7 +206,7 @@ add_mo2 <- function(measure_stats, descriptive_data) {
   }
 
   metadata <- dplyr::select(
-    descriptive_data,
+    metadata,
     .data$chamber, .data$id, .data$www_kg,
     .data$resp_vol_ml, .data$ch_vol_ml
   )
@@ -228,13 +245,14 @@ add_mo2 <- function(measure_stats, descriptive_data) {
 #' Organizes regression results into one data frame per chamber for subsequent
 #' correction and filtering steps.
 #'
-#' @param measure_stats Data returned by [add_mo2()].
-#' @param descriptive_data Data returned by `extract$format_descriptive_data()`.
+#' @param measure_stats Data frame returned by [add_mo2()].
+#' @param metadata Data frame returned by `extract$format_metadata()` for the
+#'   same chambers.
 #' @returns A named list of chamber regression data frames.
 #' @export
-build_regression_chamber_list <- function(measure_stats, descriptive_data) {
-  chambers <- lapply(seq_len(nrow(descriptive_data)), function(i) {
-    meta <- descriptive_data[i, , drop = FALSE]
+build_regression_chamber_list <- function(measure_stats, metadata) {
+  chambers <- lapply(seq_len(nrow(metadata)), function(i) {
+    meta <- metadata[i, , drop = FALSE]
 
     measure_stats |>
       dplyr::filter(.data$chamber == meta$chamber) |>
@@ -252,7 +270,7 @@ build_regression_chamber_list <- function(measure_stats, descriptive_data) {
       )
   })
 
-  names(chambers) <- paste0("CH", descriptive_data$chamber)
+  names(chambers) <- paste0("CH", metadata$chamber)
   chambers
 }
 
@@ -262,21 +280,24 @@ build_regression_chamber_list <- function(measure_stats, descriptive_data) {
 #' Prepares points, calculates regression statistics and MO2, and builds the
 #' chamber list used by subsequent pipeline steps.
 #'
-#' @param chambers Concentration chamber list.
-#' @param descriptive_data Formatted descriptive chamber data.
-#' @param bin_size Number of observations per bin, or `NULL` for unbinned data.
+#' @param chambers List of concentration data frames from
+#'   `extract$build_chamber_list()`.
+#' @param metadata Data frame returned by `extract$format_metadata()` for the
+#'   same chambers.
+#' @param bin_size Positive whole number of observations per bin, or `NULL`
+#'   for unbinned data.
 #' @returns A list containing `regression_points`, `measure_stats`,
 #'   `chamber_list`, and `bin_size`.
 #' @export
-process_regressions <- function(chambers, descriptive_data, bin_size = NULL) {
+process_regressions <- function(chambers, metadata, bin_size = NULL) {
   points <- prepare_regression_points(chambers, bin_size)
   stats <- summarise_regression_points(points, chambers)
-  stats <- add_mo2(stats, descriptive_data)
+  stats <- add_mo2(stats, metadata)
 
   list(
     regression_points = points,
     measure_stats = stats,
-    chamber_list = build_regression_chamber_list(stats, descriptive_data),
+    chamber_list = build_regression_chamber_list(stats, metadata),
     bin_size = bin_size
   )
 }
@@ -286,12 +307,14 @@ process_regressions <- function(chambers, descriptive_data, bin_size = NULL) {
 #'
 #' Runs unbinned regressions and regressions for each requested bin size.
 #'
-#' @param chambers Concentration chamber list.
-#' @param descriptive_data Formatted descriptive chamber data.
-#' @param bin_sizes Positive whole-number bin sizes to compare.
+#' @param chambers List of concentration data frames from
+#'   `extract$build_chamber_list()`.
+#' @param metadata Data frame returned by `extract$format_metadata()` for the
+#'   same chambers.
+#' @param bin_sizes Numeric vector of unique positive whole-number bin sizes.
 #' @returns A list containing full `variants` and a `comparison` data frame.
 #' @export
-compare_regressions <- function(chambers, descriptive_data, bin_sizes) {
+compare_regressions <- function(chambers, metadata, bin_sizes) {
   if (!is.numeric(bin_sizes) || length(bin_sizes) == 0 ||
       anyNA(bin_sizes) || any(!is.finite(bin_sizes)) ||
       any(bin_sizes < 1 | bin_sizes != floor(bin_sizes)) ||
@@ -304,7 +327,7 @@ compare_regressions <- function(chambers, descriptive_data, bin_sizes) {
   labels <- c("unbinned", paste0("bin_", bin_sizes))
 
   variants <- stats::setNames(lapply(sizes, function(size) {
-    process_regressions(chambers, descriptive_data, bin_size = size)
+    process_regressions(chambers, metadata, bin_size = size)
   }), labels)
 
   comparison <- dplyr::bind_rows(lapply(seq_along(variants), function(i) {

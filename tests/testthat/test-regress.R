@@ -1,0 +1,81 @@
+box::use(
+  ../../pipeline[prepare_data],
+  ../../regress[prepare_regression_points, process_regressions,
+                compare_regressions]
+)
+
+make_regression_input <- function() {
+  start <- as.POSIXct("2023-07-26 09:00:00", tz = "UTC")
+  n <- 302L
+  data <- data.frame(
+    Chamber = c("CH1", "CH2", rep(NA, n - 2L)),
+    `Chamber notes` = c("Fish-A", "Control-Control", rep(NA, n - 2L)),
+    www = c(100, NA, rep(NA, n - 2L)),
+    tww = c(80, NA, rep(NA, n - 2L)),
+    `Resp vol` = c(250, NA, rep(NA, n - 2L)),
+    `Chamber vol` = c(500, 1000, rep(NA, n - 2L)),
+    DateTime = format(start + 0:(n - 1L), "%Y-%m-%d %H:%M:%S", tz = "UTC"),
+    Phase = c("F1", rep("M1", 300), "F2"),
+    `CH2 O2 mgO2` = 7 - (0:(n - 1L)) / 500 + sin(0:(n - 1L)) / 1000,
+    `CH1 O2 mgO2` = 10 - (0:(n - 1L)) / 100 + sin(0:(n - 1L)) / 1000,
+    check.names = FALSE
+  )
+  prepare_data(
+    data, "concentration", "18", "2023-07-26 09:00:00",
+    "2023-07-26 09:05:01", "UTC", "%Y-%m-%d %H:%M:%S"
+  )
+}
+
+testthat::test_that("regression uses extracted chambers and metadata", {
+  input <- make_regression_input()
+  result <- process_regressions(input$chambers, input$metadata)
+  fish <- input$chambers$CH1[-1, ]
+  slope <- unname(stats::coef(stats::lm(o2 ~ time_hour, data = fish))[2])
+
+  testthat::expect_identical(names(result$chamber_list), c("CH2", "CH1"))
+  testthat::expect_equal(result$chamber_list$CH1$slope, slope)
+  testthat::expect_equal(result$chamber_list$CH1$raw_mo2_kg_www,
+                         -slope * 0.25 / 0.1)
+  testthat::expect_equal(result$chamber_list$CH1$raw_mo2_ch, -slope * 0.25)
+  testthat::expect_true(is.na(result$chamber_list$CH2$raw_mo2_kg_www))
+  testthat::expect_equal(result$chamber_list$CH2$raw_mo2_ch,
+                         abs(result$chamber_list$CH2$slope))
+
+  input$metadata$www_kg[input$metadata$chamber == 1] <- NA_real_
+  testthat::expect_error(process_regressions(input$chambers, input$metadata),
+                         "Missing or invalid weight or volume")
+})
+
+testthat::test_that("binning reports losses and retains empty phases", {
+  input <- make_regression_input()
+  input$chambers$CH1$o2[2] <- NA_real_
+  input$chambers$CH2$o2[-1] <- NA_real_
+
+  testthat::expect_warning(
+    result <- process_regressions(input$chambers, input$metadata, 7),
+    "Bin size 7:.*chamber 1 phase M1: 1 invalid observation\\(s\\), 5"
+  )
+  testthat::expect_equal(result$measure_stats$n_points[
+    result$measure_stats$chamber == 1
+  ], 42L)
+  testthat::expect_equal(result$measure_stats$n_points[
+    result$measure_stats$chamber == 2
+  ], 0L)
+  testthat::expect_true(is.na(result$chamber_list$CH2$slope))
+
+  testthat::expect_error(prepare_regression_points(input$chambers, 1.5),
+                         "bin_size")
+  testthat::expect_error(compare_regressions(input$chambers, input$metadata,
+                                            c(2, 2)), "bin_sizes")
+})
+
+testthat::test_that("comparison runs unbinned and binned regressions", {
+  input <- make_regression_input()
+  comparison <- compare_regressions(input$chambers, input$metadata, c(2, 3))
+
+  testthat::expect_identical(names(comparison$variants),
+                             c("unbinned", "bin_2", "bin_3"))
+  testthat::expect_equal(comparison$comparison$n_points[
+    comparison$comparison$chamber == 1
+  ], c(300L, 150L, 100L))
+})
