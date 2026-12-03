@@ -69,6 +69,24 @@ testthat::test_that("binning reports losses and retains empty phases", {
                                             c(2, 2)), "bin_sizes")
 })
 
+testthat::test_that("unbinned regression reports and filters invalid measures", {
+  input <- make_regression_input()
+  input$chambers$CH1$o2[2] <- NA_real_
+  input$chambers$CH1$time_sec[3] <- Inf
+  input$chambers$CH1$time_hour[4] <- NaN
+
+  testthat::expect_warning(
+    result <- process_regressions(input$chambers, input$metadata),
+    "Unbinned regression: chamber 1 phase M1: 3 invalid observation\\(s\\), 0"
+  )
+  fish_points <- result$regression_points[
+    result$regression_points$chamber == 1, ]
+  testthat::expect_equal(nrow(fish_points), 297L)
+  testthat::expect_true(all(is.finite(fish_points$o2)))
+  testthat::expect_true(all(is.finite(fish_points$time_sec)))
+  testthat::expect_true(all(is.finite(fish_points$time_hour)))
+})
+
 testthat::test_that("measurement filtering and binning are separate steps", {
   input <- make_regression_input()
   input$chambers$CH1$phase[2] <- " m1 "

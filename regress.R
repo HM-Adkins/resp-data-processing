@@ -30,18 +30,17 @@ filter_measure_phases <- function(chambers) {
 #' Report observations excluded from regression
 #'
 #' @param points A data frame returned by [filter_measure_phases()].
+#' @param valid Logical vector indicating which rows have finite values.
 #' @param bin_size Numeric (positive whole number), or `NULL` for unbinned data.
 #' @returns Invisibly returns `NULL`; warns when observations are excluded.
-check_measures <- function(points, bin_size) {
-  losses <- points |>
+check_measures <- function(points, valid, bin_size) {
+  losses <- data.frame(
+    chamber = points$chamber, phase = points$phase, valid = valid
+  ) |>
     dplyr::group_by(.data$chamber, .data$phase) |>
     dplyr::summarise(
-      excluded = sum(
-        !is.finite(.data$o2) |
-          !is.finite(.data$time_sec) |
-          !is.finite(.data$time_hour)
-      ),
-      valid = dplyr::n() - .data$excluded,
+      excluded = sum(!.data$valid),
+      valid = sum(.data$valid),
       .groups = "drop"
     ) |>
     dplyr::mutate(
@@ -68,15 +67,14 @@ check_measures <- function(points, bin_size) {
 #' Filter valid measures
 #'
 #' @param points A data frame returned by [filter_measure_phases()].
+#' @param bin_size Numeric (positive whole number), or `NULL` for unbinned data.
 #' @returns A data frame of finite observations ordered by chamber, phase, and
-#'   time.
-filter_valid_measures <- function(points) {
-  points |>
-    dplyr::filter(
-      is.finite(.data$o2),
-      is.finite(.data$time_sec),
-      is.finite(.data$time_hour)
-    ) |>
+#'   time. Warns about invalid observations and incomplete bins.
+filter_valid_measures <- function(points, bin_size = NULL) {
+  valid <- is.finite(points$o2) & is.finite(points$time_sec) &
+    is.finite(points$time_hour)
+  check_measures(points, valid, bin_size)
+  points[valid, , drop = FALSE] |>
     dplyr::arrange(.data$chamber, .data$phase, .data$time_sec)
 }
 
@@ -109,8 +107,7 @@ bin_measures <- function(points, bin_size) {
   if (is.null(bin_size)) {
     stop("bin_size must be a positive whole number.", call. = FALSE)
   }
-  check_measures(points, bin_size)
-  points <- filter_valid_measures(points)
+  points <- filter_valid_measures(points, bin_size)
   points |>
     dplyr::group_by(.data$chamber, .data$phase) |>
     dplyr::mutate(bin = (dplyr::row_number() - 1) %/% bin_size + 1) |>
@@ -321,7 +318,6 @@ process_regressions <- function(chambers, metadata, bin_size = NULL) {
   validate_bin_size(bin_size)
   points <- filter_measure_phases(chambers)
   if (is.null(bin_size)) {
-    check_measures(points, NULL)
     points <- filter_valid_measures(points)
   } else {
     points <- bin_measures(points, bin_size)
