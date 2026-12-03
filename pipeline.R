@@ -50,10 +50,87 @@ prepare_data <- function(data, data_type, experiment, start_time, end_time,
   )
 }
 
-#' Prepare data and run concentration regressions
+#' Export a pipeline stage
+#'
+#' @param results List returned by the preparation or regression stage.
+#' @param stage Character string: `"prepared"` or `"regression"`.
+#' @param data_type Character string: `"concentration"` or `"rate"`.
+#' @param export_path Character string used as the output file prefix.
+#' @returns Invisibly returns `NULL`. Writes CSV files and an RDS checkpoint.
+export_stage <- function(results, stage, data_type, export_path) {
+  if (!is.character(export_path) || length(export_path) != 1L ||
+      is.na(export_path) || !nzchar(trimws(export_path))) {
+    stop("export_path must be a non-empty character string.", call. = FALSE)
+  }
+  output_dir <- dirname(export_path)
+  if (!dir.exists(output_dir)) {
+    dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+    if (!dir.exists(output_dir)) {
+      stop("Could not create output directory: ", output_dir, call. = FALSE)
+    }
+  }
+
+  tables <- if (stage == "prepared") {
+    list(metadata = results$metadata, experimental = results$experimental)
+  } else {
+    list(regression_points = results$regression_points,
+         measure_stats = results$measure_stats)
+  }
+  for (name in names(tables)) {
+    utils::write.csv(tables[[name]], paste0(export_path, "_", name, ".csv"),
+                     row.names = FALSE, na = "")
+  }
+  saveRDS(
+    list(schema_version = 1L, stage = stage, data_type = data_type,
+         results = results),
+    paste0(export_path, "_", stage, ".rds")
+  )
+  invisible(NULL)
+}
+
+#' Run regressions from a preparation checkpoint
+#'
+#' @param checkpoint_path Character string naming a preparation RDS checkpoint.
+#' @param bin_size Numeric positive whole number of observations per bin, or
+#'   `NULL` for unbinned regression.
+#' @param export_path Optional character string used as the output file prefix.
+#' @returns The result of `regress$process_regressions()`. Errors if the
+#'   checkpoint is invalid or contains rate data.
+#' @export
+resume_regressions <- function(checkpoint_path, bin_size = NULL,
+                               export_path = NULL) {
+  if (!is.character(checkpoint_path) || length(checkpoint_path) != 1L ||
+      is.na(checkpoint_path) || !nzchar(checkpoint_path) ||
+      !file.exists(checkpoint_path)) {
+    stop("Preparation checkpoint file not found.", call. = FALSE)
+  }
+  checkpoint <- readRDS(checkpoint_path)
+  if (!is.list(checkpoint) || !identical(checkpoint$schema_version, 1L) ||
+      !identical(checkpoint$stage, "prepared") ||
+      !(identical(checkpoint$data_type, "concentration") ||
+        identical(checkpoint$data_type, "rate")) ||
+      !is.list(checkpoint$results) ||
+      !is.data.frame(checkpoint$results$metadata) ||
+      !is.list(checkpoint$results$chambers)) {
+    stop("Invalid or unsupported preparation checkpoint.", call. = FALSE)
+  }
+  if (checkpoint$data_type != "concentration") {
+    stop("Regression requires a concentration checkpoint.", call. = FALSE)
+  }
+  result <- process_regressions(
+    checkpoint$results$chambers, checkpoint$results$metadata, bin_size
+  )
+  if (!is.null(export_path)) {
+    export_stage(result, "regression", "concentration", export_path)
+  }
+  result
+}
+
+#' Prepare data and optionally run concentration regressions
 #'
 #' Rate data are prepared without regression because they already contain
-#' respiration rates.
+#' respiration rates. Preparation can be exported even if regression later
+#' fails, and its checkpoint can be used with [resume_regressions()].
 #'
 #' @param data Input data frame.
 #' @param data_type Character string: `"concentration"` or `"rate"`.
@@ -67,26 +144,43 @@ prepare_data <- function(data, data_type, experiment, start_time, end_time,
 #' @param id_delimiter Character string separating species and ID.
 #' @param bin_size Numeric positive whole number of observations per bin, or
 #'   `NULL` for unbinned regression. Only applicable to concentration data.
+#' @param run_regression Logical: whether to run concentration regressions.
+#' @param export_path Optional character string used as the output file prefix.
+#'   When supplied, writes CSV files and RDS checkpoints for stages that run.
 #' @returns The list from [prepare_data()] with `regression` added. For
-#'   concentration data, `regression` is the result of
-#'   `regress$process_regressions()`; for rate data it is `NULL`.
+#'   concentration data when enabled, `regression` is the result of
+#'   `regress$process_regressions()`; otherwise it is `NULL`.
 #' @export
 run_pipeline <- function(data, data_type, experiment, start_time, end_time,
                          tz, date_format, chamber_numbers = NULL,
-                         id_delimiter = "-", bin_size = NULL) {
+                         id_delimiter = "-", bin_size = NULL,
+                         run_regression = TRUE, export_path = NULL) {
   data_type <- match.arg(data_type, c("concentration", "rate"))
+  if (!is.logical(run_regression) || length(run_regression) != 1L ||
+      is.na(run_regression)) {
+    stop("run_regression must be TRUE or FALSE.", call. = FALSE)
+  }
   if (data_type == "rate" && !is.null(bin_size)) {
     stop("bin_size is only applicable to concentration data.", call. = FALSE)
+  }
+  if (!run_regression && !is.null(bin_size)) {
+    stop("bin_size requires regression to run.", call. = FALSE)
   }
 
   prepared <- prepare_data(
     data, data_type, experiment, start_time, end_time, tz, date_format,
     chamber_numbers, id_delimiter
   )
-  regression <- if (data_type == "concentration") {
+  if (!is.null(export_path)) {
+    export_stage(prepared, "prepared", data_type, export_path)
+  }
+  regression <- if (data_type == "concentration" && run_regression) {
     process_regressions(prepared$chambers, prepared$metadata, bin_size)
   } else {
     NULL
+  }
+  if (!is.null(export_path) && !is.null(regression)) {
+    export_stage(regression, "regression", data_type, export_path)
   }
 
   c(prepared, list(regression = regression))

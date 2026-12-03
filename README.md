@@ -28,3 +28,31 @@ The result contains `located`, `metadata`, `experimental`, `chambers`, and
 `measure_stats`, `chamber_list`, and `bin_size`; it is `NULL` for rate data.
 Correction is not yet run by the pipeline. Use `prepare_data()` separately
 when preparation without regression is needed.
+
+To save preparation and run regression later:
+
+```r
+box::use(./pipeline[run_pipeline, resume_regressions])
+
+prepared <- run_pipeline(
+  data, "concentration", experiment = 18,
+  start_time = "2023-07-26 09:00:00",
+  end_time = "2023-07-26 16:30:00",
+  tz = "America/Chicago", date_format = "%m/%d/%Y/%I:%M:%S %p",
+  run_regression = FALSE, export_path = "output/experiment18"
+)
+
+regression <- resume_regressions(
+  "output/experiment18_prepared.rds", bin_size = 10,
+  export_path = "output/experiment18"
+)
+```
+
+`export_path` is a file prefix; its directory is created if needed. Preparation
+writes `_metadata.csv`, `_experimental.csv`, and `_prepared.rds`. Regression
+writes `_regression_points.csv`, `_measure_stats.csv`, and `_regression.rds`.
+Existing files with those names are overwritten; files from stages that do not
+run are not removed. Use a new prefix to avoid confusing older exports with the
+current run. RDS checkpoints preserve the complete stage results; only
+concentration preparation checkpoints can be resumed for regression. Omit
+`export_path` to write no files.

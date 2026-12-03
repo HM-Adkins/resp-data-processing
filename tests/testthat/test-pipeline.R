@@ -1,4 +1,4 @@
-box::use(../../pipeline[prepare_data, run_pipeline])
+box::use(../../pipeline[prepare_data, run_pipeline, resume_regressions])
 
 testthat::test_that("pipeline prepares concentration data in measurement order", {
   start <- as.POSIXct("2023-07-26 09:00:00", tz = "UTC")
@@ -49,6 +49,69 @@ testthat::test_that("pipeline prepares concentration data in measurement order",
   testthat::expect_null(unbinned$regression$bin_size)
   testthat::expect_equal(nrow(unbinned$regression$regression_points), 300L)
 
+  prefix <- file.path(tempfile(), "experiment")
+  prepared_only <- run_pipeline(
+    data, "concentration", 1, "2023-07-26 09:00:00",
+    "2023-07-26 09:05:01", "UTC", "%Y-%m-%d %H:%M:%S",
+    chamber_numbers = 1, run_regression = FALSE, export_path = prefix
+  )
+  testthat::expect_null(prepared_only$regression)
+  testthat::expect_true(file.exists(paste0(prefix, "_prepared.rds")))
+  testthat::expect_false(file.exists(paste0(prefix, "_regression.rds")))
+  testthat::expect_equal(
+    utils::read.csv(paste0(prefix, "_metadata.csv"))$chamber,
+    prepared_only$metadata$chamber
+  )
+  testthat::expect_equal(
+    nrow(utils::read.csv(paste0(prefix, "_experimental.csv"))),
+    nrow(prepared_only$experimental)
+  )
+  resumed <- resume_regressions(paste0(prefix, "_prepared.rds"), 2, prefix)
+  testthat::expect_equal(resumed, result$regression)
+  testthat::expect_equal(
+    utils::read.csv(paste0(prefix, "_regression_points.csv"))$o2,
+    resumed$regression_points$o2
+  )
+  testthat::expect_equal(
+    utils::read.csv(paste0(prefix, "_measure_stats.csv"))$slope_per_hr,
+    resumed$measure_stats$slope_per_hr
+  )
+  testthat::expect_equal(
+    readRDS(paste0(prefix, "_regression.rds"))$results, resumed
+  )
+  both_prefix <- file.path(tempfile(), "both")
+  both <- run_pipeline(
+    data, "concentration", 1, "2023-07-26 09:00:00",
+    "2023-07-26 09:05:01", "UTC", "%Y-%m-%d %H:%M:%S",
+    chamber_numbers = 1, bin_size = 2, export_path = both_prefix
+  )
+  testthat::expect_equal(
+    readRDS(paste0(both_prefix, "_regression.rds"))$results, both$regression
+  )
+  testthat::expect_true(file.exists(paste0(both_prefix, "_prepared.rds")))
+  testthat::expect_error(
+    resume_regressions(paste0(prefix, "_regression.rds")),
+    "Invalid or unsupported preparation checkpoint"
+  )
+  testthat::expect_error(resume_regressions(paste0(prefix, "_missing.rds")),
+                         "checkpoint file not found")
+  malformed <- paste0(prefix, "_malformed.rds")
+  saveRDS(list(schema_version = 1L, stage = "prepared"), malformed)
+  testthat::expect_error(resume_regressions(malformed),
+                         "Invalid or unsupported preparation checkpoint")
+  testthat::expect_error(
+    run_pipeline(data, "concentration", 1, "2023-07-26 09:00:00",
+                 "2023-07-26 09:05:01", "UTC", "%Y-%m-%d %H:%M:%S",
+                 run_regression = FALSE, bin_size = 2),
+    "bin_size requires regression"
+  )
+  testthat::expect_error(
+    run_pipeline(data, "concentration", 1, "2023-07-26 09:00:00",
+                 "2023-07-26 09:05:01", "UTC", "%Y-%m-%d %H:%M:%S",
+                 run_regression = NA),
+    "run_regression must be TRUE or FALSE"
+  )
+
   testthat::expect_warning(
     incomplete <- run_pipeline(
       data, "concentration", 1, "2023-07-26 09:00:00",
@@ -67,6 +130,17 @@ testthat::test_that("pipeline prepares concentration data in measurement order",
     ),
     "Missing or invalid weight or volume"
   )
+  failed_prefix <- file.path(tempfile(), "failed")
+  testthat::expect_error(
+    run_pipeline(
+      data, "concentration", 1, "2023-07-26 09:00:00",
+      "2023-07-26 09:05:01", "UTC", "%Y-%m-%d %H:%M:%S",
+      chamber_numbers = 1, export_path = failed_prefix
+    ),
+    "Missing or invalid weight or volume"
+  )
+  testthat::expect_true(file.exists(paste0(failed_prefix, "_prepared.rds")))
+  testthat::expect_false(file.exists(paste0(failed_prefix, "_regression.rds")))
 })
 
 testthat::test_that("pipeline prepares selected rate chambers", {
@@ -107,4 +181,14 @@ testthat::test_that("pipeline prepares selected rate chambers", {
                  bin_size = 2),
     "bin_size is only applicable"
   )
+  prefix <- file.path(tempfile(), "rate")
+  run_pipeline(
+    data, "rate", 1, "2023-07-26 09:00:00",
+    "2023-07-26 09:00:01", "UTC", "%Y-%m-%d %H:%M:%S",
+    export_path = prefix
+  )
+  testthat::expect_true(file.exists(paste0(prefix, "_prepared.rds")))
+  testthat::expect_false(file.exists(paste0(prefix, "_regression.rds")))
+  testthat::expect_error(resume_regressions(paste0(prefix, "_prepared.rds")),
+                         "Regression requires a concentration checkpoint")
 })
