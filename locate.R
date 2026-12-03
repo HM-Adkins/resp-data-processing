@@ -8,9 +8,9 @@
 #' `ch_vol_ml`, `datetime`, `time_sec`, `mo2`, `slope`, and `r2`.
 #'
 #' @param data A data frame whose column names will be searched.
-#' @param data_type Either `"concentration"` or `"rate"`. `"concentration"`
-#'   for oxygen concentration data or `"rate"` for respiration rate
-#'   data. Determines which columns are required.
+#' @param data_type Character string: `"concentration"` for oxygen
+#'   concentration data or `"rate"` for respiration rate data. Determines
+#'   which columns are required.
 #' @returns A list with three named components. `idx` maps each located field to
 #'   its column position or positions in `data`; `names` maps each field to
 #'   the corresponding column name or names. Returns an error if duplicate
@@ -108,10 +108,9 @@ extract_chamber_numbers <- function(column_names) {
 #' `tww_g`, `resp_vol_ml`, `ch_vol_ml`, `datetime`, `time_sec`, `mo2`,
 #' `slope`, and `r2`.
 #'
-#' @param col_info A list returned by [locate_columns()].
-#' @param data_type Either `"concentration"` or `"rate"`. `"concentration"`
-#'   for oxygen concentration observations or `"rate"` for respiration rate
-#'   data. Determines which columns are required.
+#' @param col_info List of located column positions and names.
+#' @param data_type Character string: `"concentration"` or `"rate"`.
+#'   Determines which columns are required.
 #' @returns Invisibly returns `NULL` when validation succeeds. Otherwise,
 #'   returns an error.
 validate_required_columns <- function(col_info, data_type) {
@@ -141,9 +140,8 @@ validate_required_columns <- function(col_info, data_type) {
 #' Validate that the order of chambers is the same across measurement fields
 #' for respiration rate data
 #'
-#' @param col_info A list returned by [locate_columns()].
-#' @param extracted_chambers Named list of chamber number vectors for each
-#'  field.
+#' @param extracted_chambers Named list of integer chamber-number vectors,
+#'   one for each measurement field.
 #' @returns Invisibly returns `NULL` when validation succeeds; otherwise errors.
 validate_column_order <- function(extracted_chambers) {
   for (field in names(extracted_chambers)) {
@@ -168,7 +166,8 @@ validate_column_order <- function(extracted_chambers) {
 #' measurement columns retain their original order.
 #'
 #' @param col_info A list returned by [locate_columns()].
-#' @param chamber_numbers Chamber numbers to include.
+#' @param chamber_numbers Numeric or character vector of chamber numbers to
+#'   include.
 #' @returns The input list with `chambers` restricted to the selected
 #'   chambers. `idx` and `names` still describe the original input data.
 #' @export
