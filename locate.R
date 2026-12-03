@@ -59,11 +59,12 @@ locate_columns <- function(data, data_type = c("concentration", "rate")) {
     result$names[[nm]] <- names(data)[matches]
   }
 
-  validate_required_columns(result, data_type)
   fields <- if (data_type == "concentration") "o2" else c("mo2", "slope", "r2")
   extracted_chambers <- stats::setNames(lapply(fields, function(field) {
     extract_chamber_numbers(result$names[[field]])
   }), fields)
+
+  validate_required_columns(result, data_type)
 
   for (field in fields) {
     numbers <- extracted_chambers[[field]]
@@ -140,8 +141,9 @@ validate_required_columns <- function(col_info, data_type) {
 #' Validate that the order of chambers is the same across measurement fields
 #' for respiration rate data
 #'
-#' @param extracted_chambers Named list of integer chamber-number vectors,
-#'   one for each measurement field.
+#' @param col_info A list returned by [locate_columns()].
+#' @param extracted_chambers Named list of integer chamber number vectors for
+#'   each field.
 #' @returns Invisibly returns `NULL` when validation succeeds; otherwise errors.
 validate_column_order <- function(extracted_chambers) {
   for (field in names(extracted_chambers)) {
