@@ -45,8 +45,10 @@ parse_chamber_notes <- function(notes, id_delimiter) {
 
 #' Format descriptive chamber data
 #'
-#' Parses chamber numbers, species and IDs; converts measurements to numeric;
-#' calculates weights in kilograms; and orders rows by chamber.
+#' Parses chamber numbers, species and IDs; converts measurements to numeric
+#' while preserving missing values; calculates weights in kilograms; and
+#' orders rows by measurement columns. Non-missing, non-numeric measurements
+#' produce an error.
 #'
 #' @param data Descriptive data frame from [extract_descriptive_data()].
 #' @param located Result of  [locate_columns()] or [select_chamber_subset()].
@@ -63,7 +65,7 @@ format_descriptive_data <- function(data, located, experiment,
   names(data) <- fields
   notes <- as.character(data$chamber_notes)
   data <- data[!is.na(notes) & nzchar(trimws(notes)), , drop = FALSE]
-  if (nrow(data) == 0L) {
+  if (nrow(data) == 0) {
     stop("No chamber metadata rows found.", call. = FALSE)
   }
 
@@ -82,6 +84,9 @@ format_descriptive_data <- function(data, located, experiment,
     values <- as.character(data[[field]])
     values[!is.na(values) & !nzchar(trimws(values))] <- NA_character_
     converted <- suppressWarnings(as.numeric(values))
+    if (any(!is.na(values) & !is.finite(converted))) {
+      stop("Invalid values in ", field, ".", call. = FALSE)
+    }
     data[[field]] <- converted
   }
 
