@@ -1,22 +1,4 @@
-pipeline_candidates <- c(
-  "pipeline.R", file.path("..", "pipeline.R"),
-  file.path("..", "..", "pipeline.R")
-)
-pipeline_path <- pipeline_candidates[file.exists(pipeline_candidates)][1]
-if (is.na(pipeline_path)) stop("Could not locate pipeline.R.")
-pipeline_env <- new.env(parent = baseenv())
-source(file.path(dirname(pipeline_path), "locate.R"), local = pipeline_env)
-source(file.path(dirname(pipeline_path), "extract.R"), local = pipeline_env)
-
-# Load only the function while pipeline.R contains a temporary example.
-expressions <- parse(pipeline_path)
-definitions <- Filter(function(expr) {
-  is.call(expr) && identical(expr[[1]], as.name("<-")) &&
-    identical(expr[[2]], as.name("prepare_data"))
-}, as.list(expressions))
-if (length(definitions) != 1L) stop("Expected one prepare_data definition.")
-eval(definitions[[1]], envir = pipeline_env)
-prepare_data <- pipeline_env$prepare_data
+box::use(../../pipeline[prepare_data, run_pipeline])
 
 testthat::test_that("pipeline prepares concentration data in measurement order", {
   start <- as.POSIXct("2023-07-26 09:00:00", tz = "UTC")
@@ -42,6 +24,49 @@ testthat::test_that("pipeline prepares concentration data in measurement order",
   testthat::expect_equal(nrow(result$experimental), 301L)
   testthat::expect_equal(tail(result$chambers$CH1$time_sec, 1), 300)
   testthat::expect_equal(result$chambers$CH2$o2, rep(2, 301))
+
+  elapsed <- 0:301
+  data$`CH1 O2 mgO2` <- 10 - elapsed / 100 + sin(elapsed) / 1000
+  result <- run_pipeline(
+    data, "concentration", 1, "2023-07-26 09:00:00",
+    "2023-07-26 09:05:01", "UTC", "%Y-%m-%d %H:%M:%S",
+    chamber_numbers = 1, bin_size = 2
+  )
+  points <- result$regression$regression_points
+  slope <- unname(stats::coef(stats::lm(o2 ~ time_hour, data = points))[2])
+  testthat::expect_identical(names(result$regression$chamber_list), "CH1")
+  testthat::expect_equal(nrow(points), 150L)
+  testthat::expect_equal(result$regression$bin_size, 2)
+  testthat::expect_equal(result$regression$measure_stats$slope_per_hr, slope)
+  testthat::expect_equal(result$regression$chamber_list$CH1$raw_mo2_kg_www,
+                         -slope * 0.25 / 0.1)
+
+  unbinned <- run_pipeline(
+    data, "concentration", 1, "2023-07-26 09:00:00",
+    "2023-07-26 09:05:01", "UTC", "%Y-%m-%d %H:%M:%S",
+    chamber_numbers = 1
+  )
+  testthat::expect_null(unbinned$regression$bin_size)
+  testthat::expect_equal(nrow(unbinned$regression$regression_points), 300L)
+
+  testthat::expect_warning(
+    incomplete <- run_pipeline(
+      data, "concentration", 1, "2023-07-26 09:00:00",
+      "2023-07-26 09:05:01", "UTC", "%Y-%m-%d %H:%M:%S",
+      chamber_numbers = 1, bin_size = 7
+    ),
+    "Bin size 7:.*6 observation\\(s\\) in incomplete bins"
+  )
+  testthat::expect_equal(nrow(incomplete$regression$regression_points), 42L)
+  data$www[1] <- NA_real_
+  testthat::expect_error(
+    run_pipeline(
+      data, "concentration", 1, "2023-07-26 09:00:00",
+      "2023-07-26 09:05:01", "UTC", "%Y-%m-%d %H:%M:%S",
+      chamber_numbers = 1
+    ),
+    "Missing or invalid weight or volume"
+  )
 })
 
 testthat::test_that("pipeline prepares selected rate chambers", {
@@ -68,4 +93,18 @@ testthat::test_that("pipeline prepares selected rate chambers", {
   testthat::expect_identical(result$metadata$id, "A")
   testthat::expect_equal(result$chambers$CH1$time_sec, c(0, 1))
   testthat::expect_equal(result$chambers$CH1$raw_mo2_ch, c(1, 1.1))
+
+  pipeline_result <- run_pipeline(
+    data, "rate", 1, "2023-07-26 09:00:00",
+    "2023-07-26 09:00:01", "UTC", "%Y-%m-%d %H:%M:%S",
+    chamber_numbers = 1
+  )
+  testthat::expect_null(pipeline_result$regression)
+  testthat::expect_equal(pipeline_result$chambers, result$chambers)
+  testthat::expect_error(
+    run_pipeline(data, "rate", 1, "2023-07-26 09:00:00",
+                 "2023-07-26 09:00:01", "UTC", "%Y-%m-%d %H:%M:%S",
+                 bin_size = 2),
+    "bin_size is only applicable"
+  )
 })
