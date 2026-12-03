@@ -1,17 +1,22 @@
 #' Locate data columns
 #'
 #' Identifies input columns for the metadata, timing, phase, temperature, and
-#' chamber-specific measurement fields recognized by the pipeline. Rate
-#' measurement columns must identify the same chambers in the same order.
+#' chamber-specific measurement fields recognized by the pipeline. Oxygen
+#' concentration data requires `chamber`, `chamber_notes`, `www_g`, `tww_g`,
+#' `resp_vol_ml`, `ch_vol_ml`, `datetime`, `phase`, and `o2`. Respiration rate
+#' data requires `chamber`, `chamber_notes`, `www_g`, `tww_g`, `resp_vol_ml`,
+#' `ch_vol_ml`, `datetime`, `time_sec`, `mo2`, `slope`, and `r2`.
 #'
 #' @param data A data frame whose column names will be searched.
 #' @param data_type Either `"concentration"` or `"rate"`. `"concentration"`
-#'   for oxygen concentration observations or `"rate"` for respiration rate
+#'   for oxygen concentration data or `"rate"` for respiration rate
 #'   data. Determines which columns are required.
-#' @returns A list with `idx` and `names` for each located field, and
-#'   `chambers`, a list keyed by chamber number. Each chamber contains the
-#'   positions of its measurement columns in the original `data`. Chambers
-#'   retain the order of the O2 or MO2 columns.
+#' @returns A list with three named components. `idx` maps each located field to
+#'   its column position or positions in `data`; `names` maps each field to
+#'   the corresponding column name or names. Returns an error if duplicate
+#'   metadata columns are located or if duplicates are detected within each
+#'   chamber-specific measurement field. Also returns an error if required
+#'   columns are missing.
 #' @export
 locate_columns <- function(data, data_type = c("concentration", "rate")) {
   data_type <- match.arg(data_type)
@@ -25,7 +30,8 @@ locate_columns <- function(data, data_type = c("concentration", "rate")) {
     datetime = "date.*time",
     time_sec = "time.*sec",
     phase = "^phase$",
-    temp = "^amb[.\\s]+temp[.\\s]+n[^a-z0-9]*[12][.\\s]+(?:avg[.\\s]+temp[.\\s]+)?[^a-z0-9]*c[^a-z0-9]*$",
+    temp = "(?x)^amb[.\\s]+temp[.\\s]+n[^a-z0-9]*[12][.\\s]+
+      (?:avg[.\\s]+temp[.\\s]+)?[^a-z0-9]*c[^a-z0-9]*$",
     o2 = "ch[.\\s]*\\d+[.\\s]+o2.*mgo2",
     mo2 = "ch.*mo2",
     slope = "ch.*slope",
@@ -40,7 +46,7 @@ locate_columns <- function(data, data_type = c("concentration", "rate")) {
       ignore.case = TRUE, perl = TRUE
     )
 
-  if (nm %in% names(patterns)[1:9] && length(matches) > 1) {
+    if (nm %in% names(patterns)[1:9] && length(matches) > 1) {
       stop(
         "Multiple columns matched ", nm, ": ",
         paste(names(data)[matches], collapse = ", "),
@@ -53,29 +59,40 @@ locate_columns <- function(data, data_type = c("concentration", "rate")) {
     result$names[[nm]] <- names(data)[matches]
   }
 
-  validate_required_columns(result, data_type)
   fields <- if (data_type == "concentration") "o2" else c("mo2", "slope", "r2")
   extracted_chambers <- stats::setNames(lapply(fields, function(field) {
     extract_chamber_numbers(result$names[[field]])
   }), fields)
+
   for (field in fields) {
     numbers <- extracted_chambers[[field]]
     if (anyNA(numbers) || anyDuplicated(numbers)) {
       stop("Invalid or duplicate chamber numbers in ", field, " columns.",
-           call. = FALSE)
+        call. = FALSE
+      )
     }
   }
+
   if (data_type == "rate") {
     validate_column_order(extracted_chambers)
   }
 
-  result$chambers <- stats::setNames(lapply(seq_along(extracted_chambers[[1]]), function(i) {
-    stats::setNames(lapply(fields, function(field) result$idx[[field]][i]), fields)
+  validate_required_columns(result, data_type)
+  result$chambers <- stats::setNames(lapply(seq_along(
+    extracted_chambers[[1]]
+  ), function(i) {
+    stats::setNames(lapply(
+      fields, function(field) result$idx[[field]][i]
+    ), fields)
   }), as.character(extracted_chambers[[1]]))
   result
 }
 
 #' Extract chamber numbers from measurement column names
+#'
+#' @param column_names Character vector of measurement column names.
+#' @returns An integer vector of chamber numbers in input order. Names without
+#'   a valid chamber number produce `NA`.
 extract_chamber_numbers <- function(column_names) {
   suppressWarnings(as.integer(stringr::str_match(
     column_names,
@@ -96,7 +113,7 @@ extract_chamber_numbers <- function(column_names) {
 #'   for oxygen concentration observations or `"rate"` for respiration rate
 #'   data. Determines which columns are required.
 #' @returns Invisibly returns `NULL` when validation succeeds. Otherwise,
-#'   gives an error.
+#'   returns an error.
 validate_required_columns <- function(col_info, data_type) {
   common <- c(
     "chamber", "chamber_notes", "www_g", "tww_g",
@@ -105,8 +122,7 @@ validate_required_columns <- function(col_info, data_type) {
 
   required <- c(
     common,
-    switch(
-      data_type,
+    switch(data_type,
       concentration = c("phase", "o2"),
       rate = c("time_sec", "mo2", "slope", "r2")
     )
@@ -115,17 +131,29 @@ validate_required_columns <- function(col_info, data_type) {
   missing <- setdiff(required, names(col_info$idx))
   if (length(missing) > 0) {
     stop("Missing required columns: ", paste(missing, collapse = ", "),
-         call. = FALSE)
+      call. = FALSE
+    )
   }
 
   invisible(NULL)
 }
 
-#' Validate rate measurement chamber order
+#' Validate that the order of chambers is the same across measurement fields
+#' for respiration rate data
 #'
-#' @param extracted_chambers Named list of chamber-number vectors, one per field.
+#' @param col_info A list returned by [locate_columns()].
+#' @param extracted_chambers Named list of chamber number vectors for each
+#'  field.
 #' @returns Invisibly returns `NULL` when validation succeeds; otherwise errors.
 validate_column_order <- function(extracted_chambers) {
+  for (field in names(extracted_chambers)) {
+    numbers <- extracted_chambers[[field]]
+    if (anyNA(numbers) || anyDuplicated(numbers)) {
+      stop("Invalid or duplicate chamber numbers in ", field, " columns.",
+        call. = FALSE
+      )
+    }
+  }
   if (any(!vapply(extracted_chambers, function(numbers) {
     identical(numbers, extracted_chambers[[1]])
   }, logical(1)))) {

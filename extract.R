@@ -51,7 +51,7 @@ parse_chamber_notes <- function(notes, id_delimiter) {
 #' produce an error.
 #'
 #' @param data Descriptive data frame from [extract_descriptive_data()].
-#' @param located Result of [locate_columns()] or [select_chamber_subset()].
+#' @param located Result of  [locate_columns()] or [select_chamber_subset()].
 #' @param experiment Experiment identifier.
 #' @param id_delimiter Separator between species and ID in chamber notes.
 #' @returns A formatted data frame with one row per selected chamber.
@@ -65,7 +65,7 @@ format_descriptive_data <- function(data, located, experiment,
   names(data) <- fields
   notes <- as.character(data$chamber_notes)
   data <- data[!is.na(notes) & nzchar(trimws(notes)), , drop = FALSE]
-  if (nrow(data) == 0L) {
+  if (nrow(data) == 0) {
     stop("No chamber metadata rows found.", call. = FALSE)
   }
 
@@ -122,7 +122,7 @@ format_descriptive_data <- function(data, located, experiment,
 #'
 #' @param data Time-series data frame, such as `time_series` from
 #'   [extract_descriptive_data()].
-#' @param located Result of [locate_columns()] or [select_chamber_subset()].
+#' @param located Result of  [locate_columns()] or [select_chamber_subset()].
 #' @param tz An Olson time-zone name, such as `"UTC"`.
 #' @param date_format Format of the input date-time strings, passed to
 #'   `as.POSIXct()`.
@@ -156,7 +156,7 @@ format_time_series <- function(data, located, tz, date_format) {
 #' @param tz Time zone for the boundaries.
 #' @returns Rows within the inclusive time window.
 filter_time <- function(data, datetime_column, start_time, end_time,
-                               tz) {
+                        tz) {
   start <- as.POSIXct(start_time, format = "%Y-%m-%d %H:%M:%S", tz = tz)
   end <- as.POSIXct(end_time, format = "%Y-%m-%d %H:%M:%S", tz = tz)
   if (start >= end) {
@@ -178,7 +178,7 @@ filter_time <- function(data, datetime_column, start_time, end_time,
 #' @param datetime_column Name of the parsed date-time column.
 #' @returns A list with filtered `data` and the first F1 date-time as `origin`.
 filter_phase <- function(data, phase_column,
-                                                 datetime_column) {
+                         datetime_column) {
   phases <- toupper(trimws(as.character(data[[phase_column]])))
   f1_rows <- which(!is.na(phases) & phases == "F1")
   if (length(f1_rows) == 0) {
@@ -246,7 +246,8 @@ extract_experimental_data <- function(data, located, data_type, start_time,
     )
     experimental <- phase_data$data
     seconds <- as.numeric(difftime(
-      experimental[[datetime_column]], phase_data$origin, units = "secs"
+      experimental[[datetime_column]], phase_data$origin,
+      units = "secs"
     ))
   } else {
     seconds <- suppressWarnings(as.numeric(as.character(
@@ -267,7 +268,7 @@ extract_experimental_data <- function(data, located, data_type, start_time,
 #'
 #' @param data Time-series data frame.
 #' @param temperature_columns Names of ambient temperature columns.
-#' @returns A numeric vector of row-wise mean temperatures. 
+#' @returns A numeric vector of row-wise mean temperatures.
 average_ambient_temperature <- function(data, temperature_columns) {
   if (is.null(temperature_columns) || length(temperature_columns) == 0L) {
     return(rep(NA_real_, nrow(data)))
@@ -277,7 +278,8 @@ average_ambient_temperature <- function(data, temperature_columns) {
   }
 
   avg_temp <- rowMeans(
-    data[, temperature_columns, drop = FALSE], na.rm = TRUE
+    data[, temperature_columns, drop = FALSE],
+    na.rm = TRUE
   )
   avg_temp[is.nan(avg_temp)] <- NA_real_
   avg_temp
@@ -357,9 +359,12 @@ build_chamber_list <- function(data, descriptive_data, located, data_type) {
     c("mo2", "slope", "r2")
   }
 
-  if (is.null(located$chambers) || any(!vapply(located$chambers, function(chamber) {
-    all(fields %in% names(chamber))
-  }, logical(1)))) {
+  if (is.null(located$chambers) ||
+    any(!vapply(
+      located$chambers, function(chamber) {
+        all(fields %in% names(chamber))
+      }, logical(1)
+    ))) {
     stop("Located columns do not match data_type.", call. = FALSE)
   }
 
