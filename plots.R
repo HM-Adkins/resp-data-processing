@@ -191,8 +191,9 @@ plot_raw_control_data <- function(chambers, metadata, title_prefix = NULL,
 
 #' Plot R2 quality diagnostics
 #'
-#' Displays the distribution of available R2 values and per-chamber counts of
-#' passing, low-R2, and missing-R2 observations, including controls.
+#' Displays R2 against time and uncorrected chamber MO2, an R2 histogram, and
+#' per-chamber quality counts. The scatterplots include controls and use open
+#' points colored by chamber.
 #'
 #' @param quality List returned by `filter$process_quality_control()`.
 #' @param output_file Optional character string naming a PDF file.
@@ -207,10 +208,12 @@ plot_quality_diagnostics <- function(quality, output_file = NULL) {
       !is.numeric(quality$r2_threshold) || length(quality$r2_threshold) != 1L ||
       !is.finite(quality$r2_threshold) ||
       any(!vapply(quality$chamber_list, function(chamber) {
-        is.data.frame(chamber) && "r2" %in% names(chamber) &&
-          is.numeric(chamber$r2)
+        is.data.frame(chamber) &&
+          all(c("r2", "time", "raw_mo2_ch") %in% names(chamber)) &&
+          is.numeric(chamber$r2) && is.numeric(chamber$time) &&
+          is.numeric(chamber$raw_mo2_ch)
       }, logical(1)))) {
-    stop("quality must be a result of process_quality_control().",
+    stop("quality must contain numeric time, raw_mo2_ch, and r2 for each chamber.",
          call. = FALSE)
   }
   r2 <- unlist(lapply(quality$chamber_list, `[[`, "r2"), use.names = FALSE)
@@ -218,37 +221,57 @@ plot_quality_diagnostics <- function(quality, output_file = NULL) {
   counts <- t(as.matrix(quality$summary[
     , c("n_pass_r2", "n_low_r2", "n_missing_r2"), drop = FALSE
   ]))
+  chamber_names <- names(quality$chamber_list)
+  colors <- grDevices::hcl.colors(length(chamber_names), "Dark 3")
+
+  scatter <- function(x_column, x_label, title) {
+    pairs <- lapply(quality$chamber_list, function(chamber) {
+      keep <- is.finite(chamber[[x_column]]) & is.finite(chamber$r2)
+      list(x = chamber[[x_column]][keep], y = chamber$r2[keep])
+    })
+    x <- unlist(lapply(pairs, `[[`, "x"), use.names = FALSE)
+    y <- unlist(lapply(pairs, `[[`, "y"), use.names = FALSE)
+    if (length(x) == 0L) {
+      graphics::plot.new()
+      graphics::title(main = title, xlab = x_label, ylab = "R²")
+      graphics::text(0.5, 0.5, "No finite observations")
+      return(invisible(NULL))
+    }
+    graphics::plot(x, y, type = "n", xlab = x_label, ylab = "R²",
+                   main = title, ylim = range(c(y, quality$r2_threshold)))
+    graphics::abline(h = quality$r2_threshold, col = "red", lwd = 2, lty = 2)
+    for (i in seq_along(pairs)) {
+      graphics::points(pairs[[i]]$x, pairs[[i]]$y, pch = 1, col = colors[i])
+    }
+    graphics::legend("bottomright", legend = chamber_names, col = colors,
+                     pch = 1, cex = 0.7, ncol = ceiling(length(colors) / 8))
+  }
+
   draw <- function() {
     old_par <- graphics::par(no.readonly = TRUE)
     on.exit(graphics::par(old_par), add = TRUE)
-    graphics::par(mfrow = c(2, 1), mar = c(4, 4, 3, 1))
+    graphics::par(mfrow = c(2, 2), mar = c(4, 4, 3, 1))
+    scatter("time", "Time (hrs)", "R² vs Time")
+    scatter("raw_mo2_ch", "Uncorrected MO2 (mg O2/chamber/hr)",
+            "R² vs Uncorrected MO2")
     if (length(r2) == 0L) {
       graphics::plot.new()
-      graphics::title(main = "R2 distribution")
+      graphics::title(main = "R² Distribution")
       graphics::text(0.5, 0.5, "No finite R2 values")
     } else {
-      histogram <- graphics::hist(r2, plot = FALSE)
-      passing <- if (sum(quality$summary$n_raw) == 0L) {
-        NA_real_
-      } else {
-        100 * sum(quality$summary$n_pass_r2) / sum(quality$summary$n_raw)
-      }
-      graphics::plot(histogram,
-                     main = sprintf("R2 distribution (%.1f%% above threshold)",
-                                    passing),
-                     xlab = "R2",
-                     col = "lightblue",
-                     xlim = range(c(histogram$breaks, quality$r2_threshold)))
-      graphics::abline(v = quality$r2_threshold, col = "red", lty = 2, lwd = 2)
+      graphics::hist(r2, main = "R² Distribution", xlab = "R²",
+                     col = "lightgray", breaks = 20)
+      graphics::abline(v = quality$r2_threshold, col = "red", lwd = 2, lty = 2)
     }
     graphics::barplot(
       counts, names.arg = paste0("CH", quality$summary$chamber),
-      col = c("seagreen3", "coral", "gray70"), main = "R2 quality by chamber",
+      col = c("seagreen3", "coral", "gray70"), main = "R² quality by chamber",
       ylab = "Observations", ylim = c(0, max(1, colSums(counts))),
-      legend.text = c("Pass", "Low R2", "Missing R2")
+      legend.text = c("At/above threshold", "Below threshold", "Missing R²"),
+      args.legend = list(cex = 0.7)
     )
   }
-  plot_device(draw, output_file, 10, 8)
+  plot_device(draw, output_file, 12, 8)
 }
 
 #' Plot regression points, including binned oxygen concentrations

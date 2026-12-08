@@ -104,3 +104,62 @@ testthat::test_that("experimental plots support more than six chambers", {
   on.exit(grDevices::dev.off(), add = TRUE)
   testthat::expect_silent(plot_raw_data(chambers, metadata))
 })
+
+testthat::test_that("quality diagnostics plot unfiltered chamber data and threshold", {
+  quality <- list(
+    chamber_list = list(
+      CH1 = data.frame(time = c(1, 2, 3, 4), raw_mo2_ch = c(-1, NA, 3, 4),
+                       r2 = c(.2, .4, .9, NA_real_)),
+      CH2 = data.frame(time = c(5, NA), raw_mo2_ch = c(5, 6),
+                       r2 = c(.5, .8))
+    ),
+    summary = data.frame(chamber = 1:2, n_pass_r2 = c(1, 1),
+                         n_low_r2 = c(2, 1), n_missing_r2 = c(1, 0)),
+    r2_threshold = .75
+  )
+  calls <- new.env(parent = emptyenv())
+  calls$points <- list()
+  calls$lines <- list()
+  original_points <- graphics::points
+  original_abline <- graphics::abline
+  original_hist <- graphics::hist
+  original_barplot <- graphics::barplot
+  testthat::local_mocked_bindings(
+    points = function(x, y, ...) {
+      calls$points[[length(calls$points) + 1L]] <- list(x = x, y = y, ...)
+      original_points(x, y, ...)
+    },
+    abline = function(...) {
+      calls$lines[[length(calls$lines) + 1L]] <- list(...)
+      original_abline(...)
+    },
+    hist = function(x, ...) {
+      calls$hist <- list(x = x, ...)
+      original_hist(x, ...)
+    },
+    barplot = function(height, ...) {
+      calls$barplot <- list(height = height, ...)
+      original_barplot(height, ...)
+    },
+    .package = "graphics"
+  )
+  grDevices::pdf(tempfile(fileext = ".pdf"))
+  on.exit(grDevices::dev.off(), add = TRUE)
+  plot_quality_diagnostics(quality)
+  points <- Filter(function(x) length(x$pch) == 1L, calls$points)
+  testthat::expect_length(points, 4)
+  testthat::expect_equal(points[[1]]$x, c(1, 2, 3))
+  testthat::expect_equal(points[[2]]$x, 5)
+  testthat::expect_equal(points[[3]]$x, c(-1, 3))
+  testthat::expect_equal(points[[4]]$x, c(5, 6))
+  testthat::expect_true(all(vapply(points, function(x) x$pch == 1, logical(1))))
+  testthat::expect_equal(points[[1]]$col, points[[3]]$col)
+  testthat::expect_false(points[[1]]$col == points[[2]]$col)
+  testthat::expect_equal(calls$lines[[1]]$h, .75)
+  testthat::expect_equal(calls$lines[[2]]$h, .75)
+  testthat::expect_equal(calls$lines[[3]]$v, .75)
+  testthat::expect_equal(calls$hist$x, c(.2, .4, .9, .5, .8))
+  testthat::expect_equal(calls$hist$col, "lightgray")
+  testthat::expect_equal(calls$barplot$height, matrix(c(1, 2, 1, 1, 1, 0), nrow = 3,
+                                                     dimnames = list(c("n_pass_r2", "n_low_r2", "n_missing_r2"), NULL)))
+})

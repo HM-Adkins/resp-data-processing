@@ -50,7 +50,10 @@ export_workflow_stage(rate_quality, "quality", "output/exp18_rate_qc")
 ```
 
 Use the per-chamber low-R2 percentages to decide which chambers need
-concentration regressions. Equality with the threshold passes.
+concentration regressions. The diagnostics show R2 against time and uncorrected
+MO2 (mg O2/chamber/hr), colored by chamber, plus an R2 histogram and stacked
+per-chamber counts. The red line marks the selected threshold (0.9 by default).
+Equality with the threshold passes; percentages are in the summary.
 
 ## 3. Prepare concentration data and compare regressions
 
