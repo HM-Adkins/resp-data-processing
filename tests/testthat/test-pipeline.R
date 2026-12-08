@@ -1,4 +1,5 @@
-box::use(../../pipeline[prepare_data, run_pipeline, resume_regressions])
+box::use(../../pipeline[prepare_data, run_pipeline, resume_regressions,
+                        compare_regression_quality, export_workflow_stage])
 
 testthat::test_that("pipeline prepares concentration data in measurement order", {
   start <- as.POSIXct("2023-07-26 09:00:00", tz = "UTC")
@@ -24,6 +25,20 @@ testthat::test_that("pipeline prepares concentration data in measurement order",
   testthat::expect_equal(nrow(result$experimental), 301L)
   testthat::expect_equal(tail(result$chambers$CH1$time_sec, 1), 300)
   testthat::expect_equal(result$chambers$CH2$o2, rep(2, 301))
+  comparison <- compare_regression_quality(result, 2, .9)
+  testthat::expect_identical(names(comparison$variants),
+                             c("unbinned", "bin_2"))
+  testthat::expect_true(all(c("n_negative_mo2", "perc_pass_r2") %in%
+                              names(comparison$summary)))
+  comparison_prefix <- tempfile()
+  export_workflow_stage(comparison, "comparison", comparison_prefix)
+  testthat::expect_true(file.exists(
+    paste0(comparison_prefix, "_comparison_summary.csv")
+  ))
+  testthat::expect_equal(
+    readRDS(paste0(comparison_prefix, "_comparison.rds"))$results,
+    comparison
+  )
 
   elapsed <- 0:301
   data$`CH1 O2 mgO2` <- 10 - elapsed / 100 + sin(elapsed) / 1000

@@ -285,6 +285,7 @@ build_regression_chamber_list <- function(measure_stats, metadata) {
         species = meta$species,
         id = meta$id,
         loop = .data$loop,
+        rate_source = "regression",
         time = .data$time,
         avg_temp = .data$avg_temp,
         r2 = .data$r2,

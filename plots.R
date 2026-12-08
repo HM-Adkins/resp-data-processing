@@ -228,7 +228,15 @@ plot_quality_diagnostics <- function(quality, output_file = NULL) {
       graphics::text(0.5, 0.5, "No finite R2 values")
     } else {
       histogram <- graphics::hist(r2, plot = FALSE)
-      graphics::plot(histogram, main = "R2 distribution", xlab = "R2",
+      passing <- if (sum(quality$summary$n_raw) == 0L) {
+        NA_real_
+      } else {
+        100 * sum(quality$summary$n_pass_r2) / sum(quality$summary$n_raw)
+      }
+      graphics::plot(histogram,
+                     main = sprintf("R2 distribution (%.1f%% above threshold)",
+                                    passing),
+                     xlab = "R2",
                      col = "lightblue",
                      xlim = range(c(histogram$breaks, quality$r2_threshold)))
       graphics::abline(v = quality$r2_threshold, col = "red", lty = 2, lwd = 2)
@@ -241,4 +249,72 @@ plot_quality_diagnostics <- function(quality, output_file = NULL) {
     )
   }
   plot_device(draw, output_file, 10, 8)
+}
+
+#' Plot regression points, including binned oxygen concentrations
+#' @param regression Result of `regress$process_regressions()`.
+#' @param output_file Optional PDF path.
+#' @export
+plot_regression_points <- function(regression, output_file = NULL) {
+  points <- regression$regression_points
+  if (!is.data.frame(points) ||
+      !all(c("chamber", "time_hour", "o2") %in% names(points)) ||
+      nrow(points) == 0L) {
+    stop("No regression points to plot.", call. = FALSE)
+  }
+  points$time <- points$time_hour
+  chambers <- split(points, paste0("CH", points$chamber))
+  plot_chamber_values(chambers, "o2", "O2 (mg O2/L)",
+                      "Regression points", output_file)
+}
+
+#' Plot a control analysis
+#' @param analysis Result of `correct$analyze_control_chambers()`.
+#' @param output_file Optional PDF path.
+#' @export
+plot_control_analysis <- function(analysis, output_file = NULL) {
+  if (!is.list(analysis$data) || length(analysis$data) == 0L ||
+      any(!vapply(analysis$data, function(x) {
+        is.data.frame(x) &&
+          all(c("time", "slope", "slope_corrected") %in% names(x))
+      }, logical(1)))) {
+    stop("Invalid control analysis.", call. = FALSE)
+  }
+  draw <- function() {
+    old_par <- graphics::par(no.readonly = TRUE)
+    on.exit(graphics::par(old_par), add = TRUE)
+    graphics::par(mfrow = c(length(analysis$data), 1), mar = c(4, 4, 3, 1))
+    for (name in names(analysis$data)) {
+      x <- analysis$data[[name]]
+      keep <- is.finite(x$time) & is.finite(x$slope)
+      fitted <- is.finite(x$time) & is.finite(x$slope_corrected)
+      if (!any(keep) && !any(fitted)) {
+        graphics::plot.new()
+        graphics::title(main = name)
+        graphics::text(0.5, 0.5, "No finite observations")
+        next
+      }
+      graphics::plot(x$time[keep], x$slope[keep], type = "p", pch = 16,
+                     xlim = range(x$time[c(keep | fitted)]),
+                     ylim = range(c(x$slope[keep], x$slope_corrected[fitted])),
+                     xlab = "Time (hrs)", ylab = "Slope", main = name)
+      ord <- order(x$time[fitted])
+      graphics::lines(x$time[fitted][ord], x$slope_corrected[fitted][ord],
+                      col = "blue", lwd = 2)
+    }
+  }
+  plot_device(draw, output_file, 10, 8)
+}
+
+#' Plot background-corrected experimental MO2
+#' @param chambers Result of `correct$correct_background()`.
+#' @param output_file Optional PDF path.
+#' @export
+plot_corrected_data <- function(chambers, output_file = NULL) {
+  if (!is.list(chambers) || length(chambers) == 0L || is.null(names(chambers))) {
+    stop("Expected corrected experimental chambers.", call. = FALSE)
+  }
+  plot_chamber_values(chambers, "corrected_mo2_kg_www",
+                      "Corrected MO2 (mg O2/kg WWW/hr)",
+                      "Background-corrected MO2", output_file, include_zero = TRUE)
 }

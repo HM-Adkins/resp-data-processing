@@ -346,6 +346,7 @@ build_chamber_data_frame <- function(data, metadata_row, located, chamber,
   }
 
   result$loop <- data[[located$names$loop]]
+  result$rate_source <- "rate"
   result$r2 <- measurements$r2
   result$slope <- measurements$slope
   mo2 <- measurements$mo2

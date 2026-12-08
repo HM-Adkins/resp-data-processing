@@ -27,10 +27,10 @@ validate_quality_inputs <- function(chambers, metadata, r2_threshold) {
   for (i in seq_len(nrow(metadata))) {
     chamber <- chambers[[expected[i]]]
     if (!is.data.frame(chamber) ||
-        !all(c("chamber", "id", "r2") %in% names(chamber)) ||
-        !is.numeric(chamber$r2)) {
+        !all(c("chamber", "id", "r2", "raw_mo2_ch") %in% names(chamber)) ||
+        !is.numeric(chamber$r2) || !is.numeric(chamber$raw_mo2_ch)) {
       stop("Chamber ", expected[i],
-           " must contain chamber, id, and numeric r2 columns.",
+           " must contain chamber, id, and numeric r2 and raw_mo2_ch columns.",
            call. = FALSE)
     }
     if (anyNA(chamber$chamber) || anyNA(chamber$id) ||
@@ -40,6 +40,10 @@ validate_quality_inputs <- function(chambers, metadata, r2_threshold) {
     }
     if (any(!is.finite(chamber$r2) & !is.na(chamber$r2))) {
       stop("Chamber ", expected[i], " contains non-finite R2 values.",
+           call. = FALSE)
+    }
+    if (any(!is.finite(chamber$raw_mo2_ch) & !is.na(chamber$raw_mo2_ch))) {
+      stop("Chamber ", expected[i], " contains non-finite MO2 values.",
            call. = FALSE)
     }
   }
@@ -60,6 +64,8 @@ flag_r2_quality <- function(chambers, r2_threshold) {
       is.na(chamber$r2), "missing_r2",
       ifelse(chamber$r2 < r2_threshold, "low_r2", "pass")
     )
+    chamber$negative_mo2 <- ifelse(is.na(chamber$raw_mo2_ch), NA,
+                                   chamber$raw_mo2_ch < 0)
     chamber
   })
 }
@@ -68,8 +74,8 @@ flag_r2_quality <- function(chambers, r2_threshold) {
 #'
 #' @param chambers Named list of chamber data frames from [flag_r2_quality()].
 #' @param metadata Data frame returned by `extract$format_metadata()`.
-#' @returns A data frame of quality counts and percentage below threshold for
-#'   each chamber. Empty chambers have an `NA` percentage.
+#' @returns A data frame of pass/low/missing R2 counts, negative/missing MO2
+#'   counts and percentages by chamber. Empty chambers have `NA` percentages.
 summarise_r2_quality <- function(chambers, metadata) {
   summaries <- lapply(seq_len(nrow(metadata)), function(i) {
     chamber <- chambers[[paste0("CH", metadata$chamber[i])]]
@@ -84,6 +90,10 @@ summarise_r2_quality <- function(chambers, metadata) {
       n_pass_r2 = sum(chamber$r2_quality == "pass"),
       n_low_r2 = n_low,
       n_missing_r2 = sum(chamber$r2_quality == "missing_r2"),
+      n_negative_mo2 = sum(chamber$negative_mo2, na.rm = TRUE),
+      n_missing_mo2 = sum(is.na(chamber$negative_mo2)),
+      perc_pass_r2 = if (n_raw == 0L) NA_real_ else
+        round(100 * sum(chamber$r2_quality == "pass") / n_raw, 2),
       perc_low_r2 = if (n_raw == 0L) NA_real_ else round(100 * n_low / n_raw, 2)
     )
   })

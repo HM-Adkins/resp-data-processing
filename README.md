@@ -1,105 +1,157 @@
 # resp-data-processing
-Process respirometry data for use in analyses. Filter raw respiration rates based on a r-squared threshold and correct for background respiration.
 
-Use `run_pipeline()` to prepare data and run regressions for concentration
-input:
+Prepare, inspect, assess, regress and correct respirometry data in explicit,
+restartable stages. No quality-control or background-correction stage removes
+observations; only the final cleaning step removes low-R2 and negative corrected
+MO2 rows.
+
+## 1. Prepare and inspect rate data first
+
+Prepare rate data without regression, plot it, and save the prepared tables and
+checkpoint. Each stage's `export_path` is a prefix; use a different prefix for
+each stage so earlier records are not overwritten.
 
 ```r
-box::use(./pipeline[run_pipeline])
+box::use(
+  ./pipeline[run_pipeline, export_workflow_stage],
+  ./plots[plot_raw_data, plot_raw_control_data]
+)
 
-result <- run_pipeline(
-  data, data_type = "concentration", experiment = 18,
+rate <- run_pipeline(
+  rate_input, data_type = "rate", experiment = 18,
   start_time = "2023-07-26 09:00:00",
   end_time = "2023-07-26 16:30:00",
   tz = "America/Chicago", date_format = "%m/%d/%Y/%I:%M:%S %p",
-  bin_size = NULL
+  run_regression = FALSE, export_path = "output/exp18_rate"
 )
+plot_raw_data(rate$chambers, rate$metadata)
+plot_raw_control_data(rate$chambers, rate$metadata)
 ```
 
-Set `data_type = "rate"` for rate data. Pass `chamber_numbers` to select a
-subset; omitting it keeps all chambers. For concentration data, set `bin_size`
-to a positive whole number to average observations before regression; `NULL`
-uses unbinned observations. Rate data do not use `bin_size`.
-Concentration regressions require positive whole wet weight and respiration
-volume for experimental chambers, and positive chamber volume for controls.
-Rate input must contain a `Loop` column with whole-number loop identifiers.
-Blank or missing values remain `NA`; other invalid values produce an error.
-Prepared rate chambers retain these as `loop`, and concentration regression
-chambers retain the loop number derived from each measurement phase. These
-identifiers are available for later matching; background correction is not
-implemented yet.
+Preparation writes metadata, experimental rows, flattened chamber data and an
+RDS checkpoint. The RDS preserves the full result for later work.
 
-The result contains `located`, `metadata`, `experimental`, `chambers`, and
-`regression`. The regression result contains `regression_points`,
-`measure_stats`, `chamber_list`, and `bin_size`; it is `NULL` for rate data.
-Correction is not yet run by the pipeline. Use `prepare_data()` separately
-when preparation without regression is needed.
+## 2. Assess rate R2 and negative MO2
 
-Run R² quality control independently on prepared rate chambers or on the
-regression chambers for concentration data:
+This step flags every row and reports each chamber's pass/low/missing R2 counts,
+percentages and negative/missing raw MO2 counts. Its `filtered_chambers` is a
+convenience view of passing rows; the flagged source data remain unchanged.
 
 ```r
-box::use(./filter[process_quality_control])
+box::use(./filter[process_quality_control],
+         ./plots[plot_quality_diagnostics])
 
-# After run_pipeline() with rate data:
-quality <- process_quality_control(result$chambers, result$metadata, 0.9)
-
-# After run_pipeline() with concentration data:
-quality <- process_quality_control(
-  result$regression$chamber_list, result$metadata, 0.9
-)
+rate_quality <- process_quality_control(rate$chambers, rate$metadata, 0.9)
+plot_quality_diagnostics(rate_quality)
+export_workflow_stage(rate_quality, "quality", "output/exp18_rate_qc")
 ```
 
-Quality control returns all chambers with `r2_quality` flags, a separate
-`filtered_chambers` list containing only passing rows, and a per-chamber
-summary. Controls are included. Missing R² and values below the threshold do
-not pass; values equal to the threshold pass. This step does not filter negative
-MO2 or perform background correction.
+Use the per-chamber low-R2 percentages to decide which chambers need
+concentration regressions. Equality with the threshold passes.
 
-Plot prepared concentration chambers, raw MO2, or R² quality diagnostics
-independently:
+## 3. Prepare concentration data and compare regressions
+
+Only prepare concentration data when regressions are needed. Inspect its oxygen
+plots first and retain the stage checkpoint. Then compare unbinned regressions
+with the requested bin sizes. The comparison includes regression-point
+concentrations, calculated rates, R2 results and per-chamber summaries for each
+variant.
 
 ```r
-box::use(./plots[plot_raw_instrument_data, plot_raw_data,
-                plot_raw_control_data, plot_quality_diagnostics])
+box::use(./pipeline[prepare_data, compare_regression_quality, export_stage],
+         ./plots[plot_raw_instrument_data, plot_regression_points,
+                 plot_raw_data, plot_raw_control_data, plot_quality_diagnostics])
 
-# Concentration input after run_pipeline():
-plot_raw_instrument_data(result$chambers, output_file = "output/o2.pdf")
-plot_raw_data(result$regression$chamber_list, result$metadata)
-plot_raw_control_data(result$regression$chamber_list, result$metadata)
-plot_quality_diagnostics(quality, output_file = "output/quality.pdf")
+concentration <- prepare_data(
+  concentration_input, "concentration", 18,
+  "2023-07-26 09:00:00", "2023-07-26 16:30:00",
+  "America/Chicago", "%m/%d/%Y/%I:%M:%S %p"
+)
+plot_raw_instrument_data(concentration$chambers)
+export_stage(concentration, "prepared", "concentration",
+             "output/exp18_concentration")
+
+comparison <- compare_regression_quality(concentration, c(5, 10, 20), 0.9)
+plot_regression_points(comparison$variants$bin_10)
+plot_raw_data(comparison$variants$bin_10$chamber_list, concentration$metadata)
+plot_raw_control_data(comparison$variants$bin_10$chamber_list,
+                      concentration$metadata)
+plot_quality_diagnostics(comparison$quality$bin_10)
+export_workflow_stage(comparison, "comparison", "output/exp18_regressions")
 ```
 
-For rate input, pass `result$chambers` instead of
-`result$regression$chamber_list` to the raw MO2 plots. Experimental and control
-MO2 are plotted separately because their units differ. Plots are drawn on the
-current graphics device and optionally saved to PDF. Panels with no finite
-time/measurement pairs are marked; a plot with no finite pairs errors.
+Choose the unbinned or binned result to continue. Each selected result retains
+its `loop`, so it can be matched to the rate data. To save concentration
+preparation separately, call `export_stage()` with stage `"prepared"` and
+data type `"concentration"`, or use `run_pipeline(..., run_regression = FALSE,
+export_path = ...)`. Concentration regressions and comparisons can be repeated
+from the saved preparation RDS with `resume_regressions()`.
 
-To save preparation and run regression later:
+## 4. Select rate sources, then correct controls
+
+Replace only the chambers for which concentration regression results were
+selected. Control analysis is intentionally a separate, explicit action: run it
+for every selected regression-derived control before correction. It applies the
+legacy procedure (low-R2 slopes become zero; fewer than three qualifying points
+means negligible background; otherwise choose a linear time trend at R2 >= 0.6
+or the mean). Inspect and save those results before using them.
 
 ```r
-box::use(./pipeline[run_pipeline, resume_regressions])
+box::use(./correct[select_rate_sources, analyze_control_chambers,
+                   correct_background, clean_corrected_data],
+         ./pipeline[export_workflow_stage],
+         ./plots[plot_control_analysis, plot_corrected_data])
 
-prepared <- run_pipeline(
-  data, "concentration", experiment = 18,
-  start_time = "2023-07-26 09:00:00",
-  end_time = "2023-07-26 16:30:00",
-  tz = "America/Chicago", date_format = "%m/%d/%Y/%I:%M:%S %p",
-  run_regression = FALSE, export_path = "output/experiment18"
+selected <- select_rate_sources(
+  rate$chambers,
+  list(CH3 = comparison$variants$bin_10$chamber_list$CH3,
+       CH6 = comparison$variants$bin_10$chamber_list$CH6),
+  rate$metadata
 )
 
-regression <- resume_regressions(
-  "output/experiment18_prepared.rds", bin_size = 10,
-  export_path = "output/experiment18"
+# Do this explicitly for each selected regression-derived control.
+control <- analyze_control_chambers(
+  list(CH6 = selected$CH6), rate$metadata, r2_threshold = 0.85
 )
+plot_control_analysis(control)
+export_workflow_stage(control, "control", "output/exp18_control")
+
+corrected <- correct_background(
+  selected, rate$metadata, control_analysis = control, by_trough = TRUE
+)
+plot_corrected_data(corrected)
+export_workflow_stage(corrected, "corrected", "output/exp18_corrected")
 ```
 
-`export_path` is a file prefix; its directory is created if needed. Preparation
-writes `_metadata.csv`, `_experimental.csv`, and `_prepared.rds`. Regression
-writes `_regression_points.csv`, `_measure_stats.csv`, and `_regression.rds`.
-Existing files with those names are overwritten; files from stages that do not
-run are not removed. Use a new prefix to avoid confusing older exports with the
-current run. RDS checkpoints preserve the complete stage results; only
-concentration preparation checkpoints can be resumed for regression. Omit
-`export_path` to write no files.
+For rate-source controls, omit them from `control_analysis`; their original
+rates are used directly. A regression-derived control without explicit
+analysis is an error. When `by_trough = TRUE`, chambers 1-4 and 5-8 are separate
+troughs, and each trough must have exactly one control. Otherwise all controls
+are averaged per matching loop. Control and experimental data are joined by
+loop identifiers, not row order. Every experimental loop must have a matching
+control measurement. Rows with negative corrected MO2 are flagged and retained.
+
+## 5. Save the final clean data
+
+Cleaning keeps only finite R2 values at or above the threshold and finite,
+nonnegative corrected MO2. Original negative MO2 is not itself an exclusion
+criterion.
+
+```r
+clean <- clean_corrected_data(corrected, r2_threshold = 0.9)
+export_workflow_stage(clean, "clean", "output/exp18_final")
+```
+
+Each workflow-stage export writes stage-labelled CSV table(s) and a full RDS
+checkpoint. Plot functions draw to the current graphics device and optionally
+save a PDF using `output_file`.
+
+## Input and environment
+
+Rate inputs require a whole-number `Loop` column, `Time sec`, datetime, chamber
+metadata, and chamber-specific MO2, slope and R2 columns. Concentration inputs
+require datetime, phase, chamber metadata and chamber-specific oxygen columns.
+Missing or blank measurements remain `NA`; other invalid numeric values error.
+
+Create the supplied conda environment with
+`conda env create -f resp-processing-env.yml`. Tests use `testthat`.

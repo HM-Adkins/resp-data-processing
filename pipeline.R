@@ -3,7 +3,9 @@
 box::use(
   locate = . / locate[...],
   extract = . / extract[...],
-  regress = . / regress[...]
+  regress = . / regress[...],
+  quality_filter = . / filter[process_quality_control],
+  correct = . / correct[summarise_corrected_data]
 )
 
 #' Prepare rate or concentration data for analysis
@@ -71,11 +73,13 @@ export_stage <- function(results, stage, data_type, export_path) {
   }
 
   tables <- if (stage == "prepared") {
-    list(metadata = results$metadata, experimental = results$experimental)
+    list(metadata = results$metadata, experimental = results$experimental,
+         chambers = dplyr::bind_rows(results$chambers))
   } else {
     list(regression_points = results$regression_points,
          measure_stats = results$measure_stats)
   }
+
   for (name in names(tables)) {
     utils::write.csv(tables[[name]], paste0(export_path, "_", name, ".csv"),
                      row.names = FALSE, na = "")
@@ -85,6 +89,87 @@ export_stage <- function(results, stage, data_type, export_path) {
          results = results),
     paste0(export_path, "_", stage, ".rds")
   )
+  invisible(NULL)
+}
+
+#' Compare unbinned and binned regressions with quality summaries
+#'
+#' @param prepared Concentration preparation result.
+#' @param bin_sizes Positive whole-number bin sizes.
+#' @param r2_threshold Minimum passing R2, inclusive.
+#' @returns Comparison with full variants, per-observation comparison and
+#'   per-chamber quality summaries.
+#' @export
+compare_regression_quality <- function(prepared, bin_sizes, r2_threshold = 0.9) {
+  result <- regress$compare_regressions(
+    prepared$chambers, prepared$metadata, bin_sizes
+  )
+  result$quality <- lapply(result$variants, function(variant) {
+    quality_filter$process_quality_control(
+      variant$chamber_list, prepared$metadata, r2_threshold
+    )
+  })
+  result$summary <- dplyr::bind_rows(lapply(names(result$quality), function(name) {
+    cbind(variant = name, result$quality[[name]]$summary)
+  }))
+  result
+}
+
+#' Save an interactive workflow stage
+#'
+#' Writes stage-specific CSV tables and an RDS containing the complete result.
+#' Use separate prefixes for separate stages to avoid overwriting files.
+#' @param results Quality, regression comparison, control analysis, corrected
+#'   chamber list, or final clean data.
+#' @param stage One of "quality", "comparison", "control", "corrected", "clean".
+#' @param export_path Output file prefix.
+#' @param r2_threshold R2 threshold for the corrected-stage summary.
+#' @returns Invisibly returns NULL.
+#' @export
+export_workflow_stage <- function(results, stage, export_path,
+                                  r2_threshold = 0.9) {
+  stage <- match.arg(stage, c("quality", "comparison", "control", "corrected",
+                              "clean"))
+  if (!is.character(export_path) || length(export_path) != 1L ||
+      is.na(export_path) || !nzchar(trimws(export_path))) {
+    stop("export_path must be a non-empty character string.", call. = FALSE)
+  }
+  tables <- switch(stage,
+    quality = list(flagged = dplyr::bind_rows(results$chamber_list),
+                   summary = results$summary),
+    comparison = {
+      points <- dplyr::bind_rows(lapply(names(results$variants), function(name) {
+        cbind(variant = name, results$variants[[name]]$regression_points)
+      }))
+      rates <- dplyr::bind_rows(lapply(names(results$variants), function(name) {
+        cbind(variant = name, dplyr::bind_rows(results$variants[[name]]$chamber_list))
+      }))
+      list(points = points, rates = rates, comparison = results$comparison,
+           summary = results$summary)
+    },
+    control = list(data = dplyr::bind_rows(results$data), summary = results$summary),
+    corrected = list(data = dplyr::bind_rows(results),
+                     summary = correct$summarise_corrected_data(
+                       results, r2_threshold
+                     )),
+    clean = list(data = results)
+  )
+  if (any(!vapply(tables, is.data.frame, logical(1)))) {
+    stop("Results do not match the requested stage.", call. = FALSE)
+  }
+  output_dir <- dirname(export_path)
+  if (!dir.exists(output_dir)) {
+    dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+    if (!dir.exists(output_dir)) {
+      stop("Could not create output directory: ", output_dir, call. = FALSE)
+    }
+  }
+  for (name in names(tables)) {
+    utils::write.csv(tables[[name]], paste0(export_path, "_", stage, "_",
+                                           name, ".csv"), row.names = FALSE, na = "")
+  }
+  saveRDS(list(schema_version = 1L, stage = stage, results = results),
+          paste0(export_path, "_", stage, ".rds"))
   invisible(NULL)
 }
 
