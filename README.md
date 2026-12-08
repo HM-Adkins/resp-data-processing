@@ -24,8 +24,10 @@ rate <- run_pipeline(
   tz = "America/Chicago", date_format = "%m/%d/%Y/%I:%M:%S %p",
   run_regression = FALSE, export_path = "output/exp18_rate"
 )
-plot_raw_data(rate$chambers, rate$metadata)
-plot_raw_control_data(rate$chambers, rate$metadata)
+plot_raw_data(rate$chambers, rate$metadata,
+              output_file = "output/exp18_rate_raw_data.pdf")
+plot_raw_control_data(rate$chambers, rate$metadata,
+                      output_file = "output/exp18_rate_raw_control_data.pdf")
 ```
 
 Preparation writes metadata, experimental rows, flattened chamber data and an
@@ -42,7 +44,8 @@ box::use(./filter[process_quality_control],
          ./plots[plot_quality_diagnostics])
 
 rate_quality <- process_quality_control(rate$chambers, rate$metadata, 0.9)
-plot_quality_diagnostics(rate_quality)
+plot_quality_diagnostics(rate_quality,
+                         output_file = "output/exp18_rate_quality.pdf")
 export_workflow_stage(rate_quality, "quality", "output/exp18_rate_qc")
 ```
 
@@ -67,16 +70,21 @@ concentration <- prepare_data(
   "2023-07-26 09:00:00", "2023-07-26 16:30:00",
   "America/Chicago", "%m/%d/%Y/%I:%M:%S %p"
 )
-plot_raw_instrument_data(concentration$chambers)
+plot_raw_instrument_data(concentration$chambers,
+                          output_file = "output/exp18_concentration_raw.pdf")
 export_stage(concentration, "prepared", "concentration",
              "output/exp18_concentration")
 
 comparison <- compare_regression_quality(concentration, c(5, 10, 20), 0.9)
-plot_regression_points(comparison$variants$bin_10)
-plot_raw_data(comparison$variants$bin_10$chamber_list, concentration$metadata)
+plot_regression_points(comparison$variants$bin_10,
+                       output_file = "output/exp18_bin10_points.pdf")
+plot_raw_data(comparison$variants$bin_10$chamber_list, concentration$metadata,
+              output_file = "output/exp18_bin10_rates.pdf")
 plot_raw_control_data(comparison$variants$bin_10$chamber_list,
-                      concentration$metadata)
-plot_quality_diagnostics(comparison$quality$bin_10)
+                      concentration$metadata,
+                      output_file = "output/exp18_bin10_control_rates.pdf")
+plot_quality_diagnostics(comparison$quality$bin_10,
+                         output_file = "output/exp18_bin10_quality.pdf")
 export_workflow_stage(comparison, "comparison", "output/exp18_regressions")
 ```
 
@@ -113,13 +121,15 @@ selected <- select_rate_sources(
 control <- analyze_control_chambers(
   list(CH6 = selected$CH6), rate$metadata, r2_threshold = 0.85
 )
-plot_control_analysis(control)
+plot_control_analysis(control,
+                      output_file = "output/exp18_control.pdf")
 export_workflow_stage(control, "control", "output/exp18_control")
 
 corrected <- correct_background(
   selected, rate$metadata, control_analysis = control, by_trough = TRUE
 )
-plot_corrected_data(corrected)
+plot_corrected_data(corrected,
+                    output_file = "output/exp18_corrected.pdf")
 export_workflow_stage(corrected, "corrected", "output/exp18_corrected")
 ```
 
@@ -143,8 +153,8 @@ export_workflow_stage(clean, "clean", "output/exp18_final")
 ```
 
 Each workflow-stage export writes stage-labelled CSV table(s) and a full RDS
-checkpoint. Plot functions draw to the current graphics device and optionally
-save a PDF using `output_file`.
+checkpoint. Plot functions draw to the current graphics device; the examples above
+also save each plot as a PDF by passing `output_file`.
 
 ## Input and environment
 
