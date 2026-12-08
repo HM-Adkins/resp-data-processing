@@ -93,6 +93,9 @@ plot_quality_diagnostics(comparison$quality$bin_10,
 export_workflow_stage(comparison, "comparison", "output/exp18_regressions")
 ```
 
+In the regression-point plots, points in measure periods with R2 below 0.9 are
+red (`r2_threshold` changes this).
+
 Choose the unbinned or binned result to continue. Each selected result retains
 its `loop`, so it can be matched to the rate data. To save concentration
 preparation separately, call `export_stage()` with stage `"prepared"` and

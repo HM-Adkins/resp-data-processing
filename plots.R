@@ -85,7 +85,9 @@ plot_chamber_values <- function(chambers, value, y_label, title_prefix,
            " columns.", call. = FALSE)
     }
     keep <- is.finite(chamber$time) & is.finite(chamber[[value]])
-    list(time = chamber$time[keep], value = chamber[[value]][keep])
+    list(time = chamber$time[keep], value = chamber[[value]][keep],
+         col = if ("point_col" %in% names(chamber)) chamber$point_col[keep] else
+           rep("black", sum(keep)))
   })
   all_values <- unlist(lapply(values, `[[`, "value"), use.names = FALSE)
   if (length(all_values) == 0L) {
@@ -113,7 +115,8 @@ plot_chamber_values <- function(chambers, value, y_label, title_prefix,
       } else {
         graphics::plot(x, y, main = labels[i],
                        xlab = if (i > (nr - 1) * nc) "Time (hrs)" else "",
-                       ylab = y_label, ylim = limits, pch = 16, cex = 0.7)
+                       ylab = y_label, ylim = limits, pch = 16, cex = 0.7,
+                       col = values[[i]]$col)
         if (include_zero) {
           if (min(x) < 0) {
             usr <- graphics::par("usr")
@@ -275,17 +278,31 @@ plot_quality_diagnostics <- function(quality, output_file = NULL) {
 }
 
 #' Plot regression points, including binned oxygen concentrations
+#' Points in measure periods with R2 below `r2_threshold` are drawn in red.
 #' @param regression Result of `regress$process_regressions()`.
 #' @param output_file Optional PDF path.
+#' @param r2_threshold Number between 0 and 1; periods with R2 below it are red.
 #' @export
-plot_regression_points <- function(regression, output_file = NULL) {
+plot_regression_points <- function(regression, output_file = NULL,
+                                   r2_threshold = 0.9) {
   points <- regression$regression_points
+  stats <- regression$measure_stats
+  if (!is.numeric(r2_threshold) || length(r2_threshold) != 1L ||
+      !is.finite(r2_threshold) || r2_threshold < 0 || r2_threshold > 1) {
+    stop("r2_threshold must be a single finite number between 0 and 1.",
+         call. = FALSE)
+  }
   if (!is.data.frame(points) ||
-      !all(c("chamber", "time_hour", "o2") %in% names(points)) ||
-      nrow(points) == 0L) {
+      !all(c("chamber", "phase", "time_hour", "o2") %in% names(points)) ||
+      nrow(points) == 0L ||
+      !is.data.frame(stats) || !all(c("chamber", "phase", "r2") %in% names(stats))) {
     stop("No regression points to plot.", call. = FALSE)
   }
   points$time <- points$time_hour
+  period_r2 <- stats$r2[match(paste(points$chamber, points$phase),
+                              paste(stats$chamber, stats$phase))]
+  points$point_col <- ifelse(!is.na(period_r2) & period_r2 < r2_threshold,
+                             "red", "black")
   chambers <- split(points, paste0("CH", points$chamber))
   plot_chamber_values(chambers, "o2", "O2 (mg O2/L)",
                       "Regression points", output_file)

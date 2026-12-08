@@ -3,7 +3,7 @@ box::use(
   ../../regress[process_regressions],
   ../../filter[process_quality_control],
   ../../plots[plot_raw_instrument_data, plot_raw_data, plot_raw_control_data,
-              plot_quality_diagnostics]
+              plot_quality_diagnostics, plot_regression_points]
 )
 
 testthat::test_that("plots accept preparation, regression and quality outputs", {
@@ -162,4 +162,29 @@ testthat::test_that("quality diagnostics plot unfiltered chamber data and thresh
   testthat::expect_equal(calls$hist$col, "lightgray")
   testthat::expect_equal(calls$barplot$height, matrix(c(1, 2, 1, 1, 1, 0), nrow = 3,
                                                      dimnames = list(c("n_pass_r2", "n_low_r2", "n_missing_r2"), NULL)))
+})
+
+testthat::test_that("regression points are red only in low-R2 measure periods", {
+  regression <- list(
+    regression_points = data.frame(
+      chamber = 1L, phase = rep(c("M1", "M2", "M3"), each = 2),
+      time_hour = 1:6, o2 = 6:1, time_sec = 1:6
+    ),
+    measure_stats = data.frame(chamber = 1L, phase = c("M1", "M2", "M3"),
+                               r2 = c(.95, .5, NA))
+  )
+  seen <- NULL
+  testthat::local_mocked_bindings(
+    plot.default = function(x, y, ..., col = NULL) {
+      if (!is.null(col)) seen <<- col
+      invisible(NULL)
+    },
+    .package = "graphics"
+  )
+  grDevices::pdf(tempfile(fileext = ".pdf"))
+  on.exit(grDevices::dev.off(), add = TRUE)
+  plot_regression_points(regression)
+  testthat::expect_equal(seen, c("black", "black", "red", "red", "black", "black"))
+  plot_regression_points(regression, r2_threshold = .4)
+  testthat::expect_true(all(seen == "black"))
 })
