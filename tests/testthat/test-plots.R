@@ -175,7 +175,7 @@ testthat::test_that("regression points are red only in low-R2 measure periods", 
   )
   seen <- NULL
   testthat::local_mocked_bindings(
-    plot.default = function(x, y, ..., col = NULL) {
+    points = function(x, y, ..., col = NULL) {
       if (!is.null(col)) seen <<- col
       invisible(NULL)
     },

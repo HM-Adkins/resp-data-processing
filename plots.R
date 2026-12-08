@@ -115,8 +115,8 @@ plot_chamber_values <- function(chambers, value, y_label, title_prefix,
       } else {
         graphics::plot(x, y, main = labels[i],
                        xlab = if (i > (nr - 1) * nc) "Time (hrs)" else "",
-                       ylab = y_label, ylim = limits, pch = 16, cex = 0.7,
-                       col = values[[i]]$col)
+                       ylab = y_label, ylim = limits, type = "n")
+        graphics::points(x, y, pch = 16, cex = 0.7, col = values[[i]]$col)
         if (include_zero) {
           if (min(x) < 0) {
             usr <- graphics::par("usr")
