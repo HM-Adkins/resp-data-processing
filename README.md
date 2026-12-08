@@ -64,7 +64,8 @@ concentrations, calculated rates, R2 results and per-chamber summaries for each
 variant.
 
 ```r
-box::use(./pipeline[prepare_data, compare_regression_quality, export_stage],
+box::use(./pipeline[prepare_data, compare_regression_quality, export_stage,
+                    export_workflow_stage],
          ./plots[plot_raw_instrument_data, plot_regression_points,
                  plot_raw_data, plot_raw_control_data, plot_quality_diagnostics])
 

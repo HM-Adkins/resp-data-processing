@@ -1,5 +1,6 @@
 box::use(../../pipeline[prepare_data, run_pipeline, resume_regressions,
-                        compare_regression_quality, export_workflow_stage])
+                        compare_regression_quality, export_stage,
+                        export_workflow_stage])
 
 testthat::test_that("pipeline prepares concentration data in measurement order", {
   start <- as.POSIXct("2023-07-26 09:00:00", tz = "UTC")
@@ -25,6 +26,15 @@ testthat::test_that("pipeline prepares concentration data in measurement order",
   testthat::expect_equal(nrow(result$experimental), 301L)
   testthat::expect_equal(tail(result$chambers$CH1$time_sec, 1), 300)
   testthat::expect_equal(result$chambers$CH2$o2, rep(2, 301))
+  prepared_prefix <- file.path(tempfile(), "concentration")
+  export_stage(result, "prepared", "concentration", prepared_prefix)
+  testthat::expect_equal(
+    readRDS(paste0(prepared_prefix, "_prepared.rds"))$results, result
+  )
+  testthat::expect_equal(
+    nrow(utils::read.csv(paste0(prepared_prefix, "_chambers.csv"))),
+    sum(vapply(result$chambers, nrow, integer(1)))
+  )
   comparison <- compare_regression_quality(result, 2, .9)
   testthat::expect_identical(names(comparison$variants),
                              c("unbinned", "bin_2"))

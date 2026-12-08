@@ -59,6 +59,7 @@ prepare_data <- function(data, data_type, experiment, start_time, end_time,
 #' @param data_type Character string: `"concentration"` or `"rate"`.
 #' @param export_path Character string used as the output file prefix.
 #' @returns Invisibly returns `NULL`. Writes CSV files and an RDS checkpoint.
+#' @export
 export_stage <- function(results, stage, data_type, export_path) {
   if (!is.character(export_path) || length(export_path) != 1L ||
       is.na(export_path) || !nzchar(trimws(export_path))) {
