@@ -40,6 +40,11 @@ testthat::test_that("pipeline prepares concentration data in measurement order",
                              c("unbinned", "bin_2"))
   testthat::expect_true(all(c("n_negative_mo2", "perc_pass_r2") %in%
                               names(comparison$summary)))
+  testthat::expect_true(all(c("n_pass_r2_0.85", "n_low_r2_0.85",
+                              "perc_pass_r2_0.85", "perc_low_r2_0.85") %in%
+                              names(comparison$summary)))
+  testthat::expect_true(all(comparison$summary$n_pass_r2_0.85 >=
+                              comparison$summary$n_pass_r2))
   comparison_prefix <- tempfile()
   export_workflow_stage(comparison, "comparison", comparison_prefix)
   testthat::expect_true(file.exists(

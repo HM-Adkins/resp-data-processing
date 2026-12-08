@@ -98,10 +98,19 @@ export_stage <- function(results, stage, data_type, export_path) {
 #' @param prepared Concentration preparation result.
 #' @param bin_sizes Positive whole-number bin sizes.
 #' @param r2_threshold Minimum passing R2, inclusive.
+#' @param extra_r2_thresholds Additional thresholds reported in `summary` as
+#'   `n_pass_r2_<threshold>`, `n_low_r2_<threshold>`, `perc_pass_r2_<threshold>`
+#'   and `perc_low_r2_<threshold>`. Defaults to 0.85.
 #' @returns Comparison with full variants, per-observation comparison and
 #'   per-chamber quality summaries.
 #' @export
-compare_regression_quality <- function(prepared, bin_sizes, r2_threshold = 0.9) {
+compare_regression_quality <- function(prepared, bin_sizes, r2_threshold = 0.9,
+                                       extra_r2_thresholds = 0.85) {
+  if (!is.numeric(extra_r2_thresholds) || anyNA(extra_r2_thresholds) ||
+      any(extra_r2_thresholds < 0 | extra_r2_thresholds > 1)) {
+    stop("extra_r2_thresholds must be numbers between 0 and 1.", call. = FALSE)
+  }
+  extra_r2_thresholds <- setdiff(unique(extra_r2_thresholds), r2_threshold)
   result <- regress$compare_regressions(
     prepared$chambers, prepared$metadata, bin_sizes
   )
@@ -111,7 +120,23 @@ compare_regression_quality <- function(prepared, bin_sizes, r2_threshold = 0.9) 
     )
   })
   result$summary <- dplyr::bind_rows(lapply(names(result$quality), function(name) {
-    cbind(variant = name, result$quality[[name]]$summary)
+    quality <- result$quality[[name]]
+    summary <- cbind(variant = name, quality$summary)
+    for (threshold in extra_r2_thresholds) {
+      suffix <- format(threshold)
+      r2 <- lapply(summary$chamber, function(chamber) {
+        quality$chamber_list[[paste0("CH", chamber)]]$r2
+      })
+      n_pass <- vapply(r2, function(x) sum(x >= threshold, na.rm = TRUE), numeric(1))
+      n_low <- vapply(r2, function(x) sum(x < threshold, na.rm = TRUE), numeric(1))
+      summary[[paste0("n_pass_r2_", suffix)]] <- n_pass
+      summary[[paste0("n_low_r2_", suffix)]] <- n_low
+      summary[[paste0("perc_pass_r2_", suffix)]] <-
+        ifelse(summary$n_raw == 0, NA_real_, round(100 * n_pass / summary$n_raw, 2))
+      summary[[paste0("perc_low_r2_", suffix)]] <-
+        ifelse(summary$n_raw == 0, NA_real_, round(100 * n_low / summary$n_raw, 2))
+    }
+    summary
   }))
   result
 }

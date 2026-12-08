@@ -61,7 +61,8 @@ Only prepare concentration data when regressions are needed. Inspect its oxygen
 plots first and retain the stage checkpoint. Then compare unbinned regressions
 with the requested bin sizes. The comparison includes regression-point
 concentrations, calculated rates, R2 results and per-chamber summaries for each
-variant.
+variant. The summary reports pass/low counts and percentages at the 0.9
+threshold and, by default, also at 0.85 (`extra_r2_thresholds`).
 
 ```r
 box::use(./pipeline[prepare_data, compare_regression_quality, export_stage,
